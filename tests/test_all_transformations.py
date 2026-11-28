@@ -207,6 +207,51 @@ message.setBody(JsonOutput.toJson(data))
         self.assertEqual(r_cfg.json()["ui_port"], 8850)
         self.assertEqual(r_cfg.json()["mock_port"], 8843)
 
+    def test_live_port_switch_no_winerror_10038(self):
+        import subprocess
+        import time
+        proc = subprocess.Popen(
+            [sys.executable, str(ROOT / "sandbox_app.py"), "--ui-port", "18850", "--mock-port", "18843", "--no-browser"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        try:
+            for _ in range(30):
+                try:
+                    if requests.get("http://127.0.0.1:18850/api/config", timeout=0.5).status_code == 200:
+                        break
+                except Exception:
+                    time.sleep(0.1)
+
+            r_sw = requests.post(
+                "http://127.0.0.1:18850/api/config/ports",
+                json={"host": "127.0.0.1", "ui_port": 19850, "mock_port": 19843},
+                timeout=3,
+            )
+            self.assertEqual(r_sw.status_code, 200)
+            self.assertTrue(r_sw.json()["ui_redirect"])
+
+            # Wait for new listeners to come up
+            new_cfg = None
+            for _ in range(30):
+                try:
+                    r = requests.get("http://127.0.0.1:19850/api/config", timeout=0.5)
+                    if r.status_code == 200:
+                        new_cfg = r.json()
+                        break
+                except Exception:
+                    time.sleep(0.1)
+            self.assertIsNotNone(new_cfg)
+            self.assertEqual(new_cfg["ui_port"], 19850)
+            self.assertEqual(new_cfg["mock_port"], 19843)
+            self.assertEqual(requests.get("http://127.0.0.1:19843/health", timeout=2).status_code, 200)
+        finally:
+            proc.terminate()
+            _, stderr = proc.communicate(timeout=5)
+        self.assertNotIn("Traceback", stderr)
+        self.assertNotIn("10038", stderr)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -10,6 +10,7 @@ import argparse
 import json
 import os
 import threading
+import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
@@ -26,6 +27,9 @@ UI_PORT = int(os.environ.get("CPI_SANDBOX_UI_PORT", "8850"))
 MOCK_PORT = int(os.environ.get("CPI_SANDBOX_MOCK_PORT", "8843"))
 _mock_srv: ThreadingHTTPServer | None = None
 _ui_srv: ThreadingHTTPServer | None = None
+_mock_thread: threading.Thread | None = None
+_ui_thread: threading.Thread | None = None
+_port_lock = threading.Lock()
 
 HTML_UI = r"""<!DOCTYPE html>
 <html lang="en">
@@ -738,31 +742,54 @@ class SandboxHandler(BaseHTTPRequestHandler):
         if p == "/api/config/ports":
             try:
                 req = json.loads(body)
-                new_host = str(req.get("host", BIND_HOST))
+                new_host = str(req.get("host", BIND_HOST)).strip() or "127.0.0.1"
                 new_ui = int(req.get("ui_port", UI_PORT))
                 new_mock = int(req.get("mock_port", MOCK_PORT))
                 if not (1024 <= new_ui <= 65535 and 1024 <= new_mock <= 65535) or new_ui == new_mock:
                     raise ValueError("Ports must be between 1024 and 65535 and must not be equal.")
                 ui_changed = (new_ui != UI_PORT or new_host != BIND_HOST)
                 mock_changed = (new_mock != MOCK_PORT or new_host != BIND_HOST)
-                global _mock_srv, _ui_srv
-                if mock_changed and _mock_srv is not None:
-                    old_mock = _mock_srv
-                    _mock_srv, _ = start_mock_server(new_host, new_mock)
-                    threading.Thread(target=_mock_srv.serve_forever, daemon=True).start()
-                    threading.Timer(0.2, lambda: (old_mock.shutdown(), old_mock.server_close())).start()
+
+                # Pre-bind new listeners before tearing down old ones so port errors fail cleanly
+                new_mock_srv = None
                 new_ui_srv = None
-                if ui_changed and _ui_srv is not None:
-                    old_ui = _ui_srv
+                if mock_changed:
+                    new_mock_srv, _ = start_mock_server(new_host, new_mock)
+                if ui_changed:
                     new_ui_srv = ThreadingHTTPServer((new_host, new_ui), SandboxHandler)
-                    _ui_srv = new_ui_srv
-                    threading.Thread(target=new_ui_srv.serve_forever, daemon=True).start()
-                    threading.Timer(0.3, lambda: (old_ui.shutdown(), old_ui.server_close())).start()
+
                 configure_ports(new_host, new_ui, new_mock)
                 self._send(200, json.dumps({
                     "host": new_host, "ui_port": new_ui, "mock_port": new_mock,
                     "ui_redirect": ui_changed, "ui_url": f"http://{new_host}:{new_ui}",
                 }))
+
+                def _swap():
+                    with _port_lock:
+                        global _mock_srv, _ui_srv, _mock_thread, _ui_thread
+                        if new_mock_srv is not None:
+                            old_m, old_mt = _mock_srv, _mock_thread
+                            _mock_srv = new_mock_srv
+                            _mock_thread = threading.Thread(target=_mock_srv.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True)
+                            _mock_thread.start()
+                            if old_m is not None:
+                                old_m.shutdown()
+                                if old_mt is not None and old_mt.is_alive():
+                                    old_mt.join(timeout=2.0)
+                                old_m.server_close()
+                        if new_ui_srv is not None:
+                            old_u, old_ut = _ui_srv, _ui_thread
+                            _ui_srv = new_ui_srv
+                            _ui_thread = threading.Thread(target=_ui_srv.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True)
+                            _ui_thread.start()
+                            if old_u is not None:
+                                old_u.shutdown()
+                                if old_ut is not None and old_ut.is_alive():
+                                    old_ut.join(timeout=2.0)
+                                old_u.server_close()
+
+                if new_mock_srv is not None or new_ui_srv is not None:
+                    threading.Thread(target=_swap, daemon=True).start()
             except Exception as exc:
                 self._send(400, json.dumps({"error": str(exc)}))
             return
@@ -819,7 +846,7 @@ def configure_ports(host: str = "127.0.0.1", ui_port: int = 8850, mock_port: int
 
 
 def main():
-    global _mock_srv, _ui_srv
+    global _mock_srv, _ui_srv, _mock_thread, _ui_thread
     parser = argparse.ArgumentParser(description="SAP CPI Transformation Sandbox & Mock Server")
     parser.add_argument("--host", default=BIND_HOST, help="Bind host (default: 127.0.0.1)")
     parser.add_argument("--ui-port", type=int, default=UI_PORT, help="Sandbox Web UI port (default: 8850)")
@@ -829,18 +856,28 @@ def main():
 
     configure_ports(args.host, args.ui_port, args.mock_port)
     _mock_srv, _ = start_mock_server(args.host, args.mock_port)
-    threading.Thread(target=_mock_srv.serve_forever, daemon=True).start()
+    _mock_thread = threading.Thread(target=_mock_srv.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True)
+    _mock_thread.start()
+
     _ui_srv = ThreadingHTTPServer((args.host, args.ui_port), SandboxHandler)
+    _ui_thread = threading.Thread(target=_ui_srv.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True)
+    _ui_thread.start()
+
     ui_url = f"http://{args.host}:{args.ui_port}"
     print(f"Mock Server Simulator running at {MOCK_SERVER_BASE}")
     print(f"CPI Sandbox Web UI running at {ui_url}")
     if not args.no_browser and not os.environ.get("CPI_SANDBOX_NO_BROWSER"):
         threading.Timer(1.0, lambda: webbrowser.open(ui_url)).start()
-    while _ui_srv is not None:
-        srv = _ui_srv
-        srv.serve_forever()
-        if srv is _ui_srv:
-            break
+    try:
+        while True:
+            time.sleep(0.5)
+    except KeyboardInterrupt:
+        if _ui_srv is not None:
+            _ui_srv.shutdown()
+            _ui_srv.server_close()
+        if _mock_srv is not None:
+            _mock_srv.shutdown()
+            _mock_srv.server_close()
 
 
 if __name__ == "__main__":
