@@ -19,9 +19,18 @@ cd c:\Users\Thridhar\Desktop\reverseproject\HTTP client\cpi-transformation-lab
 python sandbox_app.py
 ```
 
-This starts two local HTTP servers:
+This starts two local HTTP servers (defaults):
 - **Sandbox Web UI**: `http://127.0.0.1:8850`
 - **Mock Server Multi-Protocol Server**: `http://127.0.0.1:8843`
+
+### Custom Ports (Python or `.exe`)
+Choose any port numbers with `--ui-port` and `--mock-port` (or env vars `CPI_SANDBOX_UI_PORT`, `CPI_SANDBOX_MOCK_PORT`):
+
+```powershell
+python sandbox_app.py --ui-port 9000 --mock-port 9001
+# or with the Windows binary:
+.\CPI-Transformation-Sandbox.exe --ui-port 9000 --mock-port 9001
+```
 
 Open **`http://127.0.0.1:8850`** in your browser. Press `Ctrl+C` in the terminal to stop both servers.
 

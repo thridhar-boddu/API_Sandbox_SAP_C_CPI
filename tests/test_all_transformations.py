@@ -202,6 +202,11 @@ message.setBody(JsonOutput.toJson(data))
         self.assertEqual(r_mpl.status_code, 200)
         self.assertGreater(len(r_mpl.json()["mpl"]), 0)
 
+        r_cfg = requests.get("http://127.0.0.1:8850/api/config", timeout=3)
+        self.assertEqual(r_cfg.status_code, 200)
+        self.assertEqual(r_cfg.json()["ui_port"], 8850)
+        self.assertEqual(r_cfg.json()["mock_port"], 8843)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

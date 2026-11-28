@@ -6,6 +6,7 @@ Starts:
 """
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import threading
@@ -14,12 +15,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 import requests
 
-from engine import cpi_persistence
+from engine import cpi_persistence, cpi_security, pipeline, scenarios
 from engine.pipeline import AVAILABLE_STEPS, run_custom_pipeline
 from engine.scenarios import list_scenarios, run_scenario
 from mock_server.server import start_mock_server
 
-MOCK_SERVER_BASE = "http://127.0.0.1:8843"
+MOCK_SERVER_BASE = os.environ.get("CPI_SANDBOX_MOCK_URL", "http://127.0.0.1:8843")
+UI_PORT = int(os.environ.get("CPI_SANDBOX_UI_PORT", "8850"))
+MOCK_PORT = int(os.environ.get("CPI_SANDBOX_MOCK_PORT", "8843"))
 
 HTML_UI = r"""<!DOCTYPE html>
 <html lang="en">
@@ -106,7 +109,7 @@ HTML_UI = r"""<!DOCTYPE html>
   <header>
     <div class="brand">
       <h1>API Transformation Sandbox</h1>
-      <span>Mock Server Simulator :8843</span>
+      <span id="mock-port-badge">Mock Server Simulator :8843</span>
     </div>
     <div class="top-actions">
       <select id="starter-select" onchange="loadStarter(this.value)">
@@ -309,9 +312,13 @@ function filterOps(val) {
 }
 
 async function init() {
-  const [opRes, scRes] = await Promise.all([fetch('/api/pipeline/ops'), fetch('/api/scenarios')]);
+  const [opRes, scRes, cfgRes] = await Promise.all([fetch('/api/pipeline/ops'), fetch('/api/scenarios'), fetch('/api/config')]);
   ops = await opRes.json();
   presets = await scRes.json();
+  const cfg = await cfgRes.json();
+  if (cfg.mock_port) {
+    document.getElementById('mock-port-badge').textContent = `Mock Server :${cfg.mock_port}`;
+  }
 
   populateOps('');
 
@@ -638,6 +645,9 @@ class SandboxHandler(BaseHTTPRequestHandler):
         if p == "/api/pipeline/ops":
             self._send(200, json.dumps(AVAILABLE_STEPS))
             return
+        if p == "/api/config":
+            self._send(200, json.dumps({"ui_port": UI_PORT, "mock_port": MOCK_PORT, "mock_base": MOCK_SERVER_BASE}))
+            return
         if p == "/api/ops/mpl":
             self._send(200, json.dumps({"mpl": cpi_persistence.list_mpl(15), "queues": cpi_persistence.queue_snapshot()}))
             return
@@ -695,14 +705,33 @@ class SandboxHandler(BaseHTTPRequestHandler):
         self._send(404, json.dumps({"error": "Not found"}))
 
 
+def configure_ports(host: str = "127.0.0.1", ui_port: int = 8850, mock_port: int = 8843) -> None:
+    global MOCK_SERVER_BASE, UI_PORT, MOCK_PORT
+    UI_PORT = ui_port
+    MOCK_PORT = mock_port
+    MOCK_SERVER_BASE = f"http://{host}:{mock_port}"
+    pipeline.MOCK_SERVER_URL = MOCK_SERVER_BASE
+    scenarios.MOCK_SERVER_URL = MOCK_SERVER_BASE
+    cpi_security.MOCK_SERVER_URL = MOCK_SERVER_BASE
+
+
 def main():
-    mock_srv, _ = start_mock_server("127.0.0.1", 8843)
+    parser = argparse.ArgumentParser(description="SAP CPI Transformation Sandbox & Mock Server")
+    parser.add_argument("--host", default=os.environ.get("CPI_SANDBOX_HOST", "127.0.0.1"), help="Bind host (default: 127.0.0.1)")
+    parser.add_argument("--ui-port", type=int, default=UI_PORT, help="Sandbox Web UI port (default: 8850)")
+    parser.add_argument("--mock-port", type=int, default=MOCK_PORT, help="Mock Server port (default: 8843)")
+    parser.add_argument("--no-browser", action="store_true", help="Do not auto-open the browser on startup")
+    args = parser.parse_args()
+
+    configure_ports(args.host, args.ui_port, args.mock_port)
+    mock_srv, _ = start_mock_server(args.host, args.mock_port)
     threading.Thread(target=mock_srv.serve_forever, daemon=True).start()
-    ui_srv = ThreadingHTTPServer(("127.0.0.1", 8850), SandboxHandler)
-    print("Mock Server Simulator running at http://127.0.0.1:8843")
-    print("CPI Sandbox Web UI running at http://127.0.0.1:8850")
-    if not os.environ.get("CPI_SANDBOX_NO_BROWSER"):
-        threading.Timer(1.0, lambda: webbrowser.open("http://127.0.0.1:8850")).start()
+    ui_srv = ThreadingHTTPServer((args.host, args.ui_port), SandboxHandler)
+    ui_url = f"http://{args.host}:{args.ui_port}"
+    print(f"Mock Server Simulator running at {MOCK_SERVER_BASE}")
+    print(f"CPI Sandbox Web UI running at {ui_url}")
+    if not args.no_browser and not os.environ.get("CPI_SANDBOX_NO_BROWSER"):
+        threading.Timer(1.0, lambda: webbrowser.open(ui_url)).start()
     ui_srv.serve_forever()
 
 
