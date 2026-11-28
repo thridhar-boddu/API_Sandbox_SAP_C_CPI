@@ -21,8 +21,11 @@ from engine.scenarios import list_scenarios, run_scenario
 from mock_server.server import start_mock_server
 
 MOCK_SERVER_BASE = os.environ.get("CPI_SANDBOX_MOCK_URL", "http://127.0.0.1:8843")
+BIND_HOST = os.environ.get("CPI_SANDBOX_HOST", "127.0.0.1")
 UI_PORT = int(os.environ.get("CPI_SANDBOX_UI_PORT", "8850"))
 MOCK_PORT = int(os.environ.get("CPI_SANDBOX_MOCK_PORT", "8843"))
+_mock_srv: ThreadingHTTPServer | None = None
+_ui_srv: ThreadingHTTPServer | None = None
 
 HTML_UI = r"""<!DOCTYPE html>
 <html lang="en">
@@ -109,9 +112,10 @@ HTML_UI = r"""<!DOCTYPE html>
   <header>
     <div class="brand">
       <h1>API Transformation Sandbox</h1>
-      <span id="mock-port-badge">Mock Server Simulator :8843</span>
+      <span id="mock-port-badge" style="cursor:pointer;" onclick="openPortsModal()" title="Click to change ports">UI :8850 | Mock :8843</span>
     </div>
     <div class="top-actions">
+      <button class="btn-ghost" onclick="openPortsModal()">⚙ Ports</button>
       <select id="starter-select" onchange="loadStarter(this.value)">
         <optgroup label="Individual Protocol / Format Starters (Empty Pipeline)">
           <option value="proto_rest_json">Protocol: REST JSON</option>
@@ -217,6 +221,39 @@ HTML_UI = r"""<!DOCTYPE html>
     </div>
   </div>
 
+  <div id="ports-modal" class="modal-backdrop hidden">
+    <div class="modal" style="width:min(480px, 92vw);">
+      <div class="modal-hdr">
+        <span>Server &amp; Port Configuration</span>
+        <button class="btn-ghost btn-sm" onclick="closePortsModal()">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="modal-meta" style="flex-direction:column; align-items:stretch; border:none; padding-bottom:0;">
+          <label style="display:flex; justify-content:space-between; align-items:center;">
+            <span>Bind Host (<code>--host</code>):</span>
+            <input id="cfg-host" type="text" value="127.0.0.1" style="width:180px;"/>
+          </label>
+          <label style="display:flex; justify-content:space-between; align-items:center;">
+            <span>Sandbox UI Port (<code>--ui-port</code>):</span>
+            <input id="cfg-ui-port" type="number" min="1024" max="65535" value="8850" style="width:180px;"/>
+          </label>
+          <label style="display:flex; justify-content:space-between; align-items:center;">
+            <span>Mock Server Port (<code>--mock-port</code>):</span>
+            <input id="cfg-mock-port" type="number" min="1024" max="65535" value="8843" style="width:180px;"/>
+          </label>
+        </div>
+        <div id="ports-status" style="font-size:12px; color:var(--muted);"></div>
+      </div>
+      <div class="modal-ftr">
+        <span style="font-size:11.5px; color:var(--muted);">Restarts listeners live</span>
+        <div style="display:flex; gap:8px;">
+          <button class="btn-ghost" onclick="closePortsModal()">Cancel</button>
+          <button class="btn-primary" onclick="applyPorts()">Apply &amp; Switch</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
 <script>
 let ops = [];
 let steps = [];
@@ -317,7 +354,10 @@ async function init() {
   presets = await scRes.json();
   const cfg = await cfgRes.json();
   if (cfg.mock_port) {
-    document.getElementById('mock-port-badge').textContent = `Mock Server :${cfg.mock_port}`;
+    document.getElementById('mock-port-badge').textContent = `UI :${cfg.ui_port} | Mock :${cfg.mock_port}`;
+    document.getElementById('cfg-host').value = cfg.host || '127.0.0.1';
+    document.getElementById('cfg-ui-port').value = cfg.ui_port;
+    document.getElementById('cfg-mock-port').value = cfg.mock_port;
   }
 
   populateOps('');
@@ -500,6 +540,37 @@ let customDomain = {
   ]
 };
 
+function openPortsModal() {
+  document.getElementById('ports-status').textContent = '';
+  document.getElementById('ports-modal').classList.remove('hidden');
+}
+
+function closePortsModal() {
+  document.getElementById('ports-modal').classList.add('hidden');
+}
+
+async function applyPorts() {
+  const host = document.getElementById('cfg-host').value.trim() || '127.0.0.1';
+  const ui_port = parseInt(document.getElementById('cfg-ui-port').value, 10);
+  const mock_port = parseInt(document.getElementById('cfg-mock-port').value, 10);
+  document.getElementById('ports-status').textContent = 'Switching ports...';
+  const res = await fetch('/api/config/ports', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({host, ui_port, mock_port})
+  });
+  const data = await res.json();
+  if (data.error) {
+    document.getElementById('ports-status').textContent = 'Error: ' + data.error;
+    return;
+  }
+  document.getElementById('mock-port-badge').textContent = `UI :${data.ui_port} | Mock :${data.mock_port}`;
+  closePortsModal();
+  if (data.ui_redirect) {
+    window.location.href = data.ui_url;
+  }
+}
+
 function openDomainModal() {
   document.getElementById('dom-format').value = customDomain.format;
   document.getElementById('dom-rows').value = customDomain.rows;
@@ -646,7 +717,7 @@ class SandboxHandler(BaseHTTPRequestHandler):
             self._send(200, json.dumps(AVAILABLE_STEPS))
             return
         if p == "/api/config":
-            self._send(200, json.dumps({"ui_port": UI_PORT, "mock_port": MOCK_PORT, "mock_base": MOCK_SERVER_BASE}))
+            self._send(200, json.dumps({"host": BIND_HOST, "ui_port": UI_PORT, "mock_port": MOCK_PORT, "mock_base": MOCK_SERVER_BASE}))
             return
         if p == "/api/ops/mpl":
             self._send(200, json.dumps({"mpl": cpi_persistence.list_mpl(15), "queues": cpi_persistence.queue_snapshot()}))
@@ -664,6 +735,37 @@ class SandboxHandler(BaseHTTPRequestHandler):
         p = urlparse(self.path).path
         length = int(self.headers.get("Content-Length", "0") or "0")
         body = self.rfile.read(length).decode("utf-8", errors="replace") if length > 0 else "{}"
+        if p == "/api/config/ports":
+            try:
+                req = json.loads(body)
+                new_host = str(req.get("host", BIND_HOST))
+                new_ui = int(req.get("ui_port", UI_PORT))
+                new_mock = int(req.get("mock_port", MOCK_PORT))
+                if not (1024 <= new_ui <= 65535 and 1024 <= new_mock <= 65535) or new_ui == new_mock:
+                    raise ValueError("Ports must be between 1024 and 65535 and must not be equal.")
+                ui_changed = (new_ui != UI_PORT or new_host != BIND_HOST)
+                mock_changed = (new_mock != MOCK_PORT or new_host != BIND_HOST)
+                global _mock_srv, _ui_srv
+                if mock_changed and _mock_srv is not None:
+                    old_mock = _mock_srv
+                    _mock_srv, _ = start_mock_server(new_host, new_mock)
+                    threading.Thread(target=_mock_srv.serve_forever, daemon=True).start()
+                    threading.Timer(0.2, lambda: (old_mock.shutdown(), old_mock.server_close())).start()
+                new_ui_srv = None
+                if ui_changed and _ui_srv is not None:
+                    old_ui = _ui_srv
+                    new_ui_srv = ThreadingHTTPServer((new_host, new_ui), SandboxHandler)
+                    _ui_srv = new_ui_srv
+                    threading.Thread(target=new_ui_srv.serve_forever, daemon=True).start()
+                    threading.Timer(0.3, lambda: (old_ui.shutdown(), old_ui.server_close())).start()
+                configure_ports(new_host, new_ui, new_mock)
+                self._send(200, json.dumps({
+                    "host": new_host, "ui_port": new_ui, "mock_port": new_mock,
+                    "ui_redirect": ui_changed, "ui_url": f"http://{new_host}:{new_ui}",
+                }))
+            except Exception as exc:
+                self._send(400, json.dumps({"error": str(exc)}))
+            return
         if p == "/api/run":
             try:
                 req = json.loads(body)
@@ -706,7 +808,8 @@ class SandboxHandler(BaseHTTPRequestHandler):
 
 
 def configure_ports(host: str = "127.0.0.1", ui_port: int = 8850, mock_port: int = 8843) -> None:
-    global MOCK_SERVER_BASE, UI_PORT, MOCK_PORT
+    global MOCK_SERVER_BASE, BIND_HOST, UI_PORT, MOCK_PORT
+    BIND_HOST = host
     UI_PORT = ui_port
     MOCK_PORT = mock_port
     MOCK_SERVER_BASE = f"http://{host}:{mock_port}"
@@ -716,23 +819,28 @@ def configure_ports(host: str = "127.0.0.1", ui_port: int = 8850, mock_port: int
 
 
 def main():
+    global _mock_srv, _ui_srv
     parser = argparse.ArgumentParser(description="SAP CPI Transformation Sandbox & Mock Server")
-    parser.add_argument("--host", default=os.environ.get("CPI_SANDBOX_HOST", "127.0.0.1"), help="Bind host (default: 127.0.0.1)")
+    parser.add_argument("--host", default=BIND_HOST, help="Bind host (default: 127.0.0.1)")
     parser.add_argument("--ui-port", type=int, default=UI_PORT, help="Sandbox Web UI port (default: 8850)")
     parser.add_argument("--mock-port", type=int, default=MOCK_PORT, help="Mock Server port (default: 8843)")
     parser.add_argument("--no-browser", action="store_true", help="Do not auto-open the browser on startup")
     args = parser.parse_args()
 
     configure_ports(args.host, args.ui_port, args.mock_port)
-    mock_srv, _ = start_mock_server(args.host, args.mock_port)
-    threading.Thread(target=mock_srv.serve_forever, daemon=True).start()
-    ui_srv = ThreadingHTTPServer((args.host, args.ui_port), SandboxHandler)
+    _mock_srv, _ = start_mock_server(args.host, args.mock_port)
+    threading.Thread(target=_mock_srv.serve_forever, daemon=True).start()
+    _ui_srv = ThreadingHTTPServer((args.host, args.ui_port), SandboxHandler)
     ui_url = f"http://{args.host}:{args.ui_port}"
     print(f"Mock Server Simulator running at {MOCK_SERVER_BASE}")
     print(f"CPI Sandbox Web UI running at {ui_url}")
     if not args.no_browser and not os.environ.get("CPI_SANDBOX_NO_BROWSER"):
         threading.Timer(1.0, lambda: webbrowser.open(ui_url)).start()
-    ui_srv.serve_forever()
+    while _ui_srv is not None:
+        srv = _ui_srv
+        srv.serve_forever()
+        if srv is _ui_srv:
+            break
 
 
 if __name__ == "__main__":
