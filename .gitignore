@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+*$py.class
+build/
+dist/
+*.spec
+.venv/
+venv/
+.pytest_cache/
+sftp_drop/*
+!sftp_drop/.gitkeep

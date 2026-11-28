@@ -1,0 +1,73 @@
+name: Build and Release Windows EXE
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ "v*" ]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag (if it already exists, release is left untouched)"
+        required: false
+        default: "v1.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+
+      - name: Run test suite
+        run: python tests/test_all_transformations.py
+
+      - name: Build Windows EXE with PyInstaller
+        run: |
+          pyinstaller --onefile --name CPI-Transformation-Sandbox `
+            --hidden-import lxml.etree `
+            --hidden-import lxml._elementpath `
+            sandbox_app.py
+
+      - name: Upload EXE as Workflow Artifact (publicly downloadable from Actions)
+        uses: actions/upload-artifact@v4
+        with:
+          name: CPI-Transformation-Sandbox-windows-x64
+          path: dist/CPI-Transformation-Sandbox.exe
+          retention-days: 90
+
+      - name: Create GitHub Release if tag does not already exist
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = if ("${{ github.ref_type }}" -eq "tag") {
+            "${{ github.ref_name }}"
+          } elseif ("${{ github.event.inputs.release_tag }}") {
+            "${{ github.event.inputs.release_tag }}"
+          } else {
+            "v1.0.0"
+          }
+
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            Write-Host "Release '$tag' already exists. Leaving existing release untouched."
+          } else {
+            Write-Host "Creating release '$tag' with CPI-Transformation-Sandbox.exe..."
+            gh release create $tag "dist/CPI-Transformation-Sandbox.exe" `
+              --title "CPI Transformation Sandbox $tag" `
+              --notes "Automated Windows x64 standalone build (`CPI-Transformation-Sandbox.exe`)."
+          }
