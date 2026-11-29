@@ -115,6 +115,9 @@ AVAILABLE_STEPS: list[dict[str, Any]] = [
     {"cat": "4B. Encoding & Security", "op": "cpi_mime_decode", "label": "MIME Multipart Decoder", "default_params": {}},
     {"cat": "4B. Encoding & Security", "op": "cpi_digest", "label": "Message Digest (SHA-256 / HMAC)", "default_params": {"algorithm": "sha256", "hmac_secret": ""}},
     {"cat": "4B. Encoding & Security", "op": "cpi_xml_sign", "label": "XML Digital Signature (Envelope)", "default_params": {"key_id": "CPI-LOCAL-KEY-1"}},
+    {"cat": "4B. Encoding & Security", "op": "cpi_xml_verify", "label": "XML Digital Signature Verifier", "default_params": {"key_id": "CPI-LOCAL-KEY-1"}},
+    {"cat": "4B. Encoding & Security", "op": "sec_encrypt", "label": "Encryptor (PGP / PKCS#7 Envelope)", "default_params": {"format": "PGP", "key_alias": "cpi-pgp-key", "passphrase": "sandbox-secret"}},
+    {"cat": "4B. Encoding & Security", "op": "sec_decrypt", "label": "Decryptor (PGP / PKCS#7 Envelope)", "default_params": {"key_alias": "cpi-pgp-key", "passphrase": "sandbox-secret"}},
     {"cat": "4B. Encoding & Security", "op": "cpi_validate_json", "label": "JSON Mandatory-Field Validator", "default_params": {"required": ["id"]}},
     {"cat": "4B. Encoding & Security", "op": "cpi_validate_json_schema", "label": "JSON Schema Validator", "default_params": {"schema": {"type": "array", "items": {"type": "object", "required": ["id"]}}}},
     {"cat": "4B. Encoding & Security", "op": "cpi_validate_xsd", "label": "XML XSD Schema Validator", "default_params": {"xsd": "<xs:schema xmlns:xs='http://www.w3.org/2001/XMLSchema'><xs:element name='Employee'><xs:complexType><xs:sequence><xs:element name='Id' type='xs:integer'/></xs:sequence></xs:complexType></xs:element></xs:schema>"}},
@@ -124,12 +127,22 @@ AVAILABLE_STEPS: list[dict[str, Any]] = [
     {"cat": "4B. Encoding & Security", "op": "cpi_exception_subprocess", "label": "Exception Subprocess (Fault Handler)", "default_params": {"simulated_error": ""}},
 
     # 1B. Design-Time Artifacts (WSDL, OpenAPI, Externalized Params, MIG/MAG)
+    {"cat": "1. Format & Design-Time", "op": "map_schema_fields", "label": "Message Mapping (Field-to-Field Rules)", "default_params": {"rules": {"workerId": "id", "fullName": "concat(firstName,' ',lastName)", "dept": "upper(deptCode)", "country": "default(country,'IN')"}}},
     {"cat": "1. Format & Design-Time", "op": "design_ext_params", "label": "Externalized Parameters ({{param}})", "default_params": {"params": {"TARGET_ENV": "SANDBOX", "COUNTRY_DEFAULT": "IN"}}},
     {"cat": "1. Format & Design-Time", "op": "design_openapi_inspect", "label": "OpenAPI Spec → Sample & Endpoints", "default_params": {}},
     {"cat": "1. Format & Design-Time", "op": "design_wsdl_inspect", "label": "WSDL → Operations & SOAP Skeleton", "default_params": {}},
     {"cat": "1. Format & Design-Time", "op": "design_mig_mag_map", "label": "MIG/MAG B2B Schema Map (EDI → Target)", "default_params": {"target_format": "IDOC"}},
 
     # 2. iFlow Components & Flow Control
+    {"cat": "2. iFlow Components", "op": "evt_sender_receiver", "label": "Participants: Sender & Receiver Metadata", "default_params": {"sender": "ERP_S4", "receiver": "HR_CLOUD", "adapter": "HTTPS"}},
+    {"cat": "2. iFlow Components", "op": "evt_start_timer", "label": "Event: Start Timer (Scheduled Trigger)", "default_params": {"interval_sec": 300, "cron": "0 */5 * * *"}},
+    {"cat": "2. iFlow Components", "op": "evt_end_message", "label": "Event: End Message (Complete Flow)", "default_params": {"note": "Processed successfully"}},
+    {"cat": "2. iFlow Components", "op": "evt_error_end", "label": "Event: Error End (Raise Runtime Fault)", "default_params": {"error_message": "Simulated Error End Event"}},
+    {"cat": "2. iFlow Components", "op": "evt_escalation_end", "label": "Event: Escalation End (Non-Fatal Alert)", "default_params": {"reason": "Partial data warning"}},
+    {"cat": "2. iFlow Components", "op": "cpi_xpath_router", "label": "Router: XPath / Header Condition + Default", "default_params": {"routes": [{"name": "IT_ROUTE", "xpath": "//Employee[deptCode='IT']"}, {"name": "FIN_ROUTE", "xpath": "//Employee[deptCode='FIN']"}], "default_route": "DEFAULT_ROUTE"}},
+    {"cat": "2. iFlow Components", "op": "cpi_idoc_edi_splitter", "label": "Splitter: IDoc / EDI Document Splitter", "default_params": {"mode": "AUTO"}},
+    {"cat": "2. iFlow Components", "op": "cpi_join", "label": "Join (Merge Split/Multicast Branches)", "default_params": {}},
+    {"cat": "2. iFlow Components", "op": "cpi_send_async", "label": "Send (Async One-Way to Queue/SFTP/EventMesh)", "default_params": {"target": "JMS", "destination": "EMP.OUTBOUND.Q"}},
     {"cat": "2. iFlow Components", "op": "cpi_seq_multicast", "label": "Sequential Multicast (2 Branches + Join)", "default_params": {"branch1_op": "json_add", "branch2_op": "cpi_digest"}},
     {"cat": "2. iFlow Components", "op": "cpi_par_multicast", "label": "Parallel Multicast (ThreadPool + Join)", "default_params": {"branch1_op": "json_add", "branch2_op": "cpi_digest"}},
     {"cat": "2. iFlow Components", "op": "cpi_process_call", "label": "Process Call (Local Sub-Process)", "default_params": {"sub_op": "cpi_mask", "sub_params": {}}},
@@ -418,6 +431,13 @@ def _exec_op(op: str, payload: str, params: dict[str, Any], headers: dict[str, s
         return json.dumps(res, indent=2), f"Computed {res['algorithm']} digest"
     if op == "cpi_xml_sign":
         return cpi_components.xml_sign_envelope(payload, key_id=params.get("key_id", "CPI-LOCAL-KEY-1")), "Signed XML with SHA-256 Digest & SignatureValue"
+    if op == "cpi_xml_verify":
+        res = cpi_components.xml_verify_envelope(payload, key_id=params.get("key_id", "CPI-LOCAL-KEY-1"))
+        return json.dumps(res, indent=2), f"Verified XML Signature: valid={res['valid']}"
+    if op == "sec_encrypt":
+        return cpi_components.encrypt_envelope(payload, fmt=params.get("format", "PGP"), key_alias=params.get("key_alias", "cpi-pgp-key"), passphrase=params.get("passphrase", "sandbox-secret")), f"Encrypted payload ({params.get('format', 'PGP')})"
+    if op == "sec_decrypt":
+        return cpi_components.decrypt_envelope(payload, key_alias=params.get("key_alias", "cpi-pgp-key"), passphrase=params.get("passphrase", "sandbox-secret")), "Decrypted armored payload"
     if op == "cpi_validate_json_schema":
         ok, errs = cpi_components.validate_json_schema(payload, params.get("schema", {}))
         return json.dumps({"valid": ok, "errors": errs}, indent=2), f"JSON Schema validation: valid={ok}"
@@ -474,12 +494,22 @@ def _exec_op(op: str, payload: str, params: dict[str, Any], headers: dict[str, s
         return json.dumps({"valid": ok, "errors": errs}, indent=2), f"XSD validation result: valid={ok}"
 
     # 1B. Design-Time Artifacts (WSDL, OpenAPI, Externalized Params, MIG/MAG)
+    {"cat": "1. Format & Design-Time", "op": "map_schema_fields", "label": "Message Mapping (Field-to-Field Rules)", "default_params": {"rules": {"workerId": "id", "fullName": "concat(firstName,' ',lastName)", "dept": "upper(deptCode)", "country": "default(country,'IN')"}}},
     {"cat": "1. Format & Design-Time", "op": "design_ext_params", "label": "Externalized Parameters ({{param}})", "default_params": {"params": {"TARGET_ENV": "SANDBOX", "COUNTRY_DEFAULT": "IN"}}},
     {"cat": "1. Format & Design-Time", "op": "design_openapi_inspect", "label": "OpenAPI Spec → Sample & Endpoints", "default_params": {}},
     {"cat": "1. Format & Design-Time", "op": "design_wsdl_inspect", "label": "WSDL → Operations & SOAP Skeleton", "default_params": {}},
     {"cat": "1. Format & Design-Time", "op": "design_mig_mag_map", "label": "MIG/MAG B2B Schema Map (EDI → Target)", "default_params": {"target_format": "IDOC"}},
 
     # 2. iFlow Components & Flow Control
+    {"cat": "2. iFlow Components", "op": "evt_sender_receiver", "label": "Participants: Sender & Receiver Metadata", "default_params": {"sender": "ERP_S4", "receiver": "HR_CLOUD", "adapter": "HTTPS"}},
+    {"cat": "2. iFlow Components", "op": "evt_start_timer", "label": "Event: Start Timer (Scheduled Trigger)", "default_params": {"interval_sec": 300, "cron": "0 */5 * * *"}},
+    {"cat": "2. iFlow Components", "op": "evt_end_message", "label": "Event: End Message (Complete Flow)", "default_params": {"note": "Processed successfully"}},
+    {"cat": "2. iFlow Components", "op": "evt_error_end", "label": "Event: Error End (Raise Runtime Fault)", "default_params": {"error_message": "Simulated Error End Event"}},
+    {"cat": "2. iFlow Components", "op": "evt_escalation_end", "label": "Event: Escalation End (Non-Fatal Alert)", "default_params": {"reason": "Partial data warning"}},
+    {"cat": "2. iFlow Components", "op": "cpi_xpath_router", "label": "Router: XPath / Header Condition + Default", "default_params": {"routes": [{"name": "IT_ROUTE", "xpath": "//Employee[deptCode='IT']"}, {"name": "FIN_ROUTE", "xpath": "//Employee[deptCode='FIN']"}], "default_route": "DEFAULT_ROUTE"}},
+    {"cat": "2. iFlow Components", "op": "cpi_idoc_edi_splitter", "label": "Splitter: IDoc / EDI Document Splitter", "default_params": {"mode": "AUTO"}},
+    {"cat": "2. iFlow Components", "op": "cpi_join", "label": "Join (Merge Split/Multicast Branches)", "default_params": {}},
+    {"cat": "2. iFlow Components", "op": "cpi_send_async", "label": "Send (Async One-Way to Queue/SFTP/EventMesh)", "default_params": {"target": "JMS", "destination": "EMP.OUTBOUND.Q"}},
     {"cat": "2. iFlow Components", "op": "cpi_seq_multicast", "label": "Sequential Multicast (2 Branches + Join)", "default_params": {"branch1_op": "json_add", "branch2_op": "cpi_digest"}},
     {"cat": "2. iFlow Components", "op": "cpi_par_multicast", "label": "Parallel Multicast (ThreadPool + Join)", "default_params": {"branch1_op": "json_add", "branch2_op": "cpi_digest"}},
     {"cat": "2. iFlow Components", "op": "cpi_process_call", "label": "Process Call (Local Sub-Process)", "default_params": {"sub_op": "cpi_mask", "sub_params": {}}},
@@ -519,6 +549,8 @@ def _exec_op(op: str, payload: str, params: dict[str, Any], headers: dict[str, s
     {"cat": "8. Extended Integration Suite", "op": "ext_tpm_lookup", "label": "Trading Partner Mgmt (B2B Agreement)", "default_params": {"partner": "ACME_CORP"}},
 
     # 1B. Design-Time
+    if op == "map_schema_fields":
+        return cpi_components.schema_field_map(payload, params.get("rules", {})), "Applied Message Mapping field rules"
     if op == "design_ext_params":
         return cpi_persistence.apply_ext_params(payload, params.get("params", {})), "Substituted {{externalized}} parameters"
     if op == "design_openapi_inspect":
@@ -533,7 +565,64 @@ def _exec_op(op: str, payload: str, params: dict[str, Any], headers: dict[str, s
         edi_obj = json.loads(formats.edi_to_json(payload))
         return json.dumps({"mig_source": "ASC_X12_850", "mag_target": params.get("target_format", "IDOC"), "mapped_segments": len(edi_obj.get("segments", [])), "data": edi_obj}, indent=2), "Executed MIG/MAG B2B mapping"
 
-    # 2. Flow Control
+    # 2. Flow Control, Participants & Events
+    if op == "evt_sender_receiver":
+        headers["SAP_Sender"] = str(params.get("sender", "ERP_S4"))
+        headers["SAP_Receiver"] = str(params.get("receiver", "HR_CLOUD"))
+        properties["Adapter_Type"] = str(params.get("adapter", "HTTPS"))
+        return payload, f"Set Sender={headers['SAP_Sender']} -> Receiver={headers['SAP_Receiver']} ({properties['Adapter_Type']})"
+    if op == "evt_start_timer":
+        import datetime as _dt
+        properties["SAP_TimerFiredAt"] = _dt.datetime.now(_dt.timezone.utc).isoformat()
+        properties["SAP_TimerCron"] = str(params.get("cron", "0 */5 * * *"))
+        return payload, f"Timer triggered (cron={properties['SAP_TimerCron']})"
+    if op == "evt_end_message":
+        properties["SAP_FlowEndState"] = "COMPLETED"
+        return payload, f"End Message: {params.get('note', 'Completed')}"
+    if op == "evt_error_end":
+        raise RuntimeError(params.get("error_message", "Simulated Error End Event"))
+    if op == "evt_escalation_end":
+        properties["SAP_FlowEndState"] = "ESCALATED"
+        properties["SAP_EscalationReason"] = str(params.get("reason", "Escalated"))
+        return json.dumps({"status": "ESCALATED", "reason": properties["SAP_EscalationReason"], "payload_preview": payload[:300]}, indent=2), f"Escalation End: {properties['SAP_EscalationReason']}"
+    if op == "cpi_xpath_router":
+        root = etree.fromstring(payload.encode("utf-8"))
+        matched = params.get("default_route", "DEFAULT_ROUTE")
+        for rt in params.get("routes", []):
+            if root.xpath(rt.get("xpath", "")):
+                matched = rt.get("name", "MATCHED")
+                break
+        properties["SAP_SelectedRoute"] = matched
+        return json.dumps({"selected_route": matched, "payload": payload}, indent=2), f"XPath Router selected '{matched}'"
+    if op == "cpi_idoc_edi_splitter":
+        mode = str(params.get("mode", "AUTO")).upper()
+        if mode == "IDOC" or (mode == "AUTO" and payload.lstrip().startswith("<")):
+            root = etree.fromstring(payload.encode("utf-8"))
+            idocs = root.xpath(".//IDOC") or root.xpath(".//E1EDP01")
+            chunks = [etree.tostring(el, pretty_print=True, encoding="unicode") for el in idocs]
+            return json.dumps({"splitter": "IDOC", "count": len(chunks), "chunks": chunks}, indent=2), f"Split XML into {len(chunks)} IDoc chunks"
+        segs = [s.strip() for s in payload.strip().split("~") if s.strip()]
+        chunks = [s + "~" for s in segs]
+        return json.dumps({"splitter": "EDI", "count": len(chunks), "chunks": chunks}, indent=2), f"Split EDI into {len(chunks)} segments"
+    if op == "cpi_join":
+        obj = json.loads(payload)
+        if isinstance(obj, dict) and ("branch_1" in obj or "branch_2" in obj):
+            merged = [obj.get("branch_1"), obj.get("branch_2")]
+            return json.dumps({"joined": merged}, indent=2), "Joined multicast branches into unified payload"
+        if isinstance(obj, dict) and "chunks" in obj:
+            return json.dumps(obj["chunks"], indent=2), f"Joined {len(obj['chunks'])} chunks"
+        return payload, "Join pass-through"
+    if op == "cpi_send_async":
+        tgt = str(params.get("target", "JMS")).upper()
+        dest = str(params.get("destination", "EMP.OUTBOUND.Q"))
+        if tgt == "SFTP":
+            r = requests.post(f"{MOCK_SERVER_URL}/sftp/files", json={"filename": dest, "content": payload}, timeout=3)
+            return json.dumps({"asyncStatus": "202_ACCEPTED", "target": "SFTP", "response": r.json()}, indent=2), f"Async Send -> SFTP ({dest})"
+        if tgt == "EVENTMESH":
+            r = requests.post(f"{MOCK_SERVER_URL}/eventmesh/publish", json={"topic": dest, "payload": payload}, timeout=3)
+            return json.dumps({"asyncStatus": "202_ACCEPTED", "target": "EVENTMESH", "response": r.json()}, indent=2), f"Async Send -> EventMesh ({dest})"
+        qres = cpi_persistence.queue_enqueue(dest, payload, headers.get("X-CPI-CorrelationId", ""))
+        return json.dumps({"asyncStatus": "202_ACCEPTED", "target": "JMS", "queueResult": qres}, indent=2), f"Async Send -> JMS ({dest})"
     if op in ("cpi_seq_multicast", "cpi_par_multicast"):
         b1 = params.get("branch1_op", "json_add")
         b2 = params.get("branch2_op", "cpi_digest")
@@ -640,6 +729,8 @@ def _exec_op(op: str, payload: str, params: dict[str, Any], headers: dict[str, s
 
     # 5. Live Mock Server Servers
     # 1B. Design-Time
+    if op == "map_schema_fields":
+        return cpi_components.schema_field_map(payload, params.get("rules", {})), "Applied Message Mapping field rules"
     if op == "design_ext_params":
         return cpi_persistence.apply_ext_params(payload, params.get("params", {})), "Substituted {{externalized}} parameters"
     if op == "design_openapi_inspect":
@@ -654,7 +745,64 @@ def _exec_op(op: str, payload: str, params: dict[str, Any], headers: dict[str, s
         edi_obj = json.loads(formats.edi_to_json(payload))
         return json.dumps({"mig_source": "ASC_X12_850", "mag_target": params.get("target_format", "IDOC"), "mapped_segments": len(edi_obj.get("segments", [])), "data": edi_obj}, indent=2), "Executed MIG/MAG B2B mapping"
 
-    # 2. Flow Control
+    # 2. Flow Control, Participants & Events
+    if op == "evt_sender_receiver":
+        headers["SAP_Sender"] = str(params.get("sender", "ERP_S4"))
+        headers["SAP_Receiver"] = str(params.get("receiver", "HR_CLOUD"))
+        properties["Adapter_Type"] = str(params.get("adapter", "HTTPS"))
+        return payload, f"Set Sender={headers['SAP_Sender']} -> Receiver={headers['SAP_Receiver']} ({properties['Adapter_Type']})"
+    if op == "evt_start_timer":
+        import datetime as _dt
+        properties["SAP_TimerFiredAt"] = _dt.datetime.now(_dt.timezone.utc).isoformat()
+        properties["SAP_TimerCron"] = str(params.get("cron", "0 */5 * * *"))
+        return payload, f"Timer triggered (cron={properties['SAP_TimerCron']})"
+    if op == "evt_end_message":
+        properties["SAP_FlowEndState"] = "COMPLETED"
+        return payload, f"End Message: {params.get('note', 'Completed')}"
+    if op == "evt_error_end":
+        raise RuntimeError(params.get("error_message", "Simulated Error End Event"))
+    if op == "evt_escalation_end":
+        properties["SAP_FlowEndState"] = "ESCALATED"
+        properties["SAP_EscalationReason"] = str(params.get("reason", "Escalated"))
+        return json.dumps({"status": "ESCALATED", "reason": properties["SAP_EscalationReason"], "payload_preview": payload[:300]}, indent=2), f"Escalation End: {properties['SAP_EscalationReason']}"
+    if op == "cpi_xpath_router":
+        root = etree.fromstring(payload.encode("utf-8"))
+        matched = params.get("default_route", "DEFAULT_ROUTE")
+        for rt in params.get("routes", []):
+            if root.xpath(rt.get("xpath", "")):
+                matched = rt.get("name", "MATCHED")
+                break
+        properties["SAP_SelectedRoute"] = matched
+        return json.dumps({"selected_route": matched, "payload": payload}, indent=2), f"XPath Router selected '{matched}'"
+    if op == "cpi_idoc_edi_splitter":
+        mode = str(params.get("mode", "AUTO")).upper()
+        if mode == "IDOC" or (mode == "AUTO" and payload.lstrip().startswith("<")):
+            root = etree.fromstring(payload.encode("utf-8"))
+            idocs = root.xpath(".//IDOC") or root.xpath(".//E1EDP01")
+            chunks = [etree.tostring(el, pretty_print=True, encoding="unicode") for el in idocs]
+            return json.dumps({"splitter": "IDOC", "count": len(chunks), "chunks": chunks}, indent=2), f"Split XML into {len(chunks)} IDoc chunks"
+        segs = [s.strip() for s in payload.strip().split("~") if s.strip()]
+        chunks = [s + "~" for s in segs]
+        return json.dumps({"splitter": "EDI", "count": len(chunks), "chunks": chunks}, indent=2), f"Split EDI into {len(chunks)} segments"
+    if op == "cpi_join":
+        obj = json.loads(payload)
+        if isinstance(obj, dict) and ("branch_1" in obj or "branch_2" in obj):
+            merged = [obj.get("branch_1"), obj.get("branch_2")]
+            return json.dumps({"joined": merged}, indent=2), "Joined multicast branches into unified payload"
+        if isinstance(obj, dict) and "chunks" in obj:
+            return json.dumps(obj["chunks"], indent=2), f"Joined {len(obj['chunks'])} chunks"
+        return payload, "Join pass-through"
+    if op == "cpi_send_async":
+        tgt = str(params.get("target", "JMS")).upper()
+        dest = str(params.get("destination", "EMP.OUTBOUND.Q"))
+        if tgt == "SFTP":
+            r = requests.post(f"{MOCK_SERVER_URL}/sftp/files", json={"filename": dest, "content": payload}, timeout=3)
+            return json.dumps({"asyncStatus": "202_ACCEPTED", "target": "SFTP", "response": r.json()}, indent=2), f"Async Send -> SFTP ({dest})"
+        if tgt == "EVENTMESH":
+            r = requests.post(f"{MOCK_SERVER_URL}/eventmesh/publish", json={"topic": dest, "payload": payload}, timeout=3)
+            return json.dumps({"asyncStatus": "202_ACCEPTED", "target": "EVENTMESH", "response": r.json()}, indent=2), f"Async Send -> EventMesh ({dest})"
+        qres = cpi_persistence.queue_enqueue(dest, payload, headers.get("X-CPI-CorrelationId", ""))
+        return json.dumps({"asyncStatus": "202_ACCEPTED", "target": "JMS", "queueResult": qres}, indent=2), f"Async Send -> JMS ({dest})"
     if op in ("cpi_seq_multicast", "cpi_par_multicast"):
         b1 = params.get("branch1_op", "json_add")
         b2 = params.get("branch2_op", "cpi_digest")
@@ -789,6 +937,7 @@ def run_custom_pipeline(initial_payload: str, steps_spec: list[dict[str, Any]]) 
     properties: dict[str, Any] = {}
     trace: list[dict[str, Any]] = []
 
+    has_exc_handler = any(s.get("op") == "cpi_exception_subprocess" for s in steps_spec)
     mpl_status = "COMPLETED"
     mpl_err = ""
     try:
@@ -797,7 +946,31 @@ def run_custom_pipeline(initial_payload: str, steps_spec: list[dict[str, Any]]) 
             params = step.get("params", {}) or {}
             before = current
             before_bytes = len(before.encode("utf-8"))
-            after, summary = _exec_op(op, before, params, headers, properties)
+            try:
+                after, summary = _exec_op(op, before, params, headers, properties)
+            except Exception as step_exc:
+                if not has_exc_handler:
+                    raise
+                mpl_status = "ESCALATED"
+                mpl_err = str(step_exc)
+                after = cpi_components.exception_subprocess_wrap(before, simulated_error=str(step_exc))
+                summary = f"CAUGHT BY EXCEPTION SUBPROCESS: {step_exc}"
+                after_bytes = len(after.encode("utf-8"))
+                trace.append({
+                    "step_num": idx,
+                    "op": op,
+                    "summary": summary,
+                    "before_bytes": before_bytes,
+                    "after_bytes": after_bytes,
+                    "delta_bytes": after_bytes - before_bytes,
+                    "headers": dict(headers),
+                    "properties": dict(properties),
+                    "before": before,
+                    "after": after,
+                    "diff": _make_diff(before, after),
+                })
+                current = after
+                break
             after_bytes = len(after.encode("utf-8"))
             trace.append({
                 "step_num": idx,
@@ -813,6 +986,10 @@ def run_custom_pipeline(initial_payload: str, steps_spec: list[dict[str, Any]]) 
                 "diff": _make_diff(before, after),
             })
             current = after
+            if op in ("evt_end_message", "evt_escalation_end"):
+                if properties.get("SAP_FlowEndState") == "ESCALATED":
+                    mpl_status = "ESCALATED"
+                break
     except Exception as exc:
         mpl_status = "FAILED"
         mpl_err = str(exc)

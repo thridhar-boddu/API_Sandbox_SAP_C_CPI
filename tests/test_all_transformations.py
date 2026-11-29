@@ -252,6 +252,58 @@ message.setBody(JsonOutput.toJson(data))
         self.assertNotIn("Traceback", stderr)
         self.assertNotIn("10038", stderr)
 
+    def test_participants_events_mapping_router_security_simulators(self):
+        from engine.pipeline import run_custom_pipeline
+
+        # 1. Sender/Receiver + Start Timer + Message Mapping + End Message
+        r_map = run_custom_pipeline('[{"id":"101","firstName":"Aarav","lastName":"Sharma","deptCode":"it"}]', [
+            {"op": "evt_sender_receiver", "params": {"sender": "S4HANA", "receiver": "CPI", "adapter": "HTTP"}},
+            {"op": "evt_start_timer", "params": {"cron": "0 * * * *"}},
+            {"op": "map_schema_fields", "params": {"rules": {"workerId": "id", "fullName": "concat(firstName,' ',lastName)", "dept": "upper(deptCode)", "country": "default(country,'IN')"}}},
+            {"op": "evt_end_message", "params": {"note": "Done"}},
+        ])
+        self.assertEqual(r_map["headers"]["SAP_Sender"], "S4HANA")
+        self.assertIn("Aarav Sharma", r_map["output"])
+        self.assertIn('"dept": "IT"', r_map["output"])
+
+        # 2. XPath Router with Default + IDoc/EDI Splitter + Join
+        r_rt = run_custom_pipeline("<Employees><Employee><deptCode>HR</deptCode></Employee></Employees>", [
+            {"op": "cpi_xpath_router", "params": {"routes": [{"name": "IT_ROUTE", "xpath": "//Employee[deptCode='IT']"}], "default_route": "FALLBACK_DEFAULT"}},
+        ])
+        self.assertIn("FALLBACK_DEFAULT", r_rt["output"])
+
+        r_edi = run_custom_pipeline("BEG*00*NE*PO1~PO1*10*5*EA*10~", [
+            {"op": "cpi_idoc_edi_splitter", "params": {"mode": "EDI"}},
+            {"op": "cpi_join", "params": {}},
+        ])
+        self.assertIn("BEG*00*NE*PO1~", r_edi["output"])
+
+        # 3. PGP Encrypt -> Decrypt, XML Sign -> Verify
+        r_pgp = run_custom_pipeline('{"secret":"cpi-data"}', [
+            {"op": "sec_encrypt", "params": {"format": "PGP", "key_alias": "k1", "passphrase": "p1"}},
+            {"op": "sec_decrypt", "params": {"key_alias": "k1", "passphrase": "p1"}},
+        ])
+        self.assertIn("cpi-data", r_pgp["output"])
+
+        r_sig = run_custom_pipeline("<Order><Id>1</Id></Order>", [
+            {"op": "cpi_xml_sign", "params": {"key_id": "K1"}},
+            {"op": "cpi_xml_verify", "params": {"key_id": "K1"}},
+        ])
+        self.assertTrue(json.loads(r_sig["output"])["valid"])
+
+        # 4. Async Send (JMS) & Error End caught by Exception Subprocess
+        r_send = run_custom_pipeline("async-payload", [
+            {"op": "cpi_send_async", "params": {"target": "JMS", "destination": "ASYNC.Q"}},
+        ])
+        self.assertIn("202_ACCEPTED", r_send["output"])
+
+        r_err = run_custom_pipeline('{"id":"1"}', [
+            {"op": "evt_error_end", "params": {"error_message": "Simulated Business Error"}},
+            {"op": "cpi_exception_subprocess", "params": {}},
+        ])
+        self.assertIn("HANDLED_BY_EXCEPTION_SUBPROCESS", r_err["output"])
+        self.assertIn("Simulated Business Error", r_err["output"])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

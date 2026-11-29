@@ -4,23 +4,26 @@ Backed by SQLite (sftp_drop/cpi_local.db) so every operation is physically inspe
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 import datetime as _dt
 import json
 import sqlite3
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from . import get_sftp_root
 
 DB_PATH = get_sftp_root() / "cpi_local.db"
 
 
-def _conn() -> sqlite3.Connection:
+@contextmanager
+def _conn() -> Iterator[sqlite3.Connection]:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(str(DB_PATH))
     con.row_factory = sqlite3.Row
-    con.executescript("""
+    try:
+        con.executescript("""
         CREATE TABLE IF NOT EXISTS data_store (
             store_name TEXT NOT NULL,
             entry_id TEXT NOT NULL,
@@ -63,15 +66,17 @@ def _conn() -> sqlite3.Connection:
             updated_at TEXT NOT NULL
         );
     """)
-    # Seed JDBC table if empty
-    cur = con.execute("SELECT COUNT(*) FROM employees_jdbc")
-    if cur.fetchone()[0] == 0:
-        con.executemany(
-            "INSERT INTO employees_jdbc (id, first_name, dept_code, salary) VALUES (?, ?, ?, ?)",
-            [("101", "Aarav", "IT", 85000.0), ("102", "Priya", "FIN", 48000.0)],
-        )
-        con.commit()
-    return con
+        cur = con.execute("SELECT COUNT(*) FROM employees_jdbc")
+        if cur.fetchone()[0] == 0:
+            con.executemany(
+                "INSERT INTO employees_jdbc (id, first_name, dept_code, salary) VALUES (?, ?, ?, ?)",
+                [("101", "Aarav", "IT", 85000.0), ("102", "Priya", "FIN", 48000.0)],
+            )
+            con.commit()
+        with con:
+            yield con
+    finally:
+        con.close()
 
 
 # ---------------------------------------------------------------------------
