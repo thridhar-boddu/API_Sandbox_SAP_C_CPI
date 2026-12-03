@@ -125,9 +125,11 @@ HTML_UI = r"""<!DOCTYPE html>
   .preset-item:hover { border-color:var(--accent); }
   .preset-sec { font-size:10.5px; color:var(--accent); display:block; margin-bottom:2px; }
 
-  /* Inline Step Param Popover */
-  .param-bar { padding:8px 20px; background:#0f172a; border-bottom:1px solid var(--border); display:flex; align-items:center; gap:10px; font-size:12.5px; }
-  .param-bar input { flex:1; background:var(--surface2); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:6px 10px; font-family:Consolas, monospace; font-size:12px; }
+  /* Multi-line Step Options Editor */
+  .param-bar { padding:10px 20px; background:#0f172a; border-bottom:1px solid var(--border); display:flex; flex-direction:column; gap:8px; font-size:12.5px; }
+  .param-bar-hdr { display:flex; justify-content:space-between; align-items:center; gap:10px; }
+  .param-bar textarea { width:100%; min-height:95px; max-height:360px; background:#090d1a; color:var(--text); border:1px solid var(--border); border-radius:6px; padding:10px; font-family:Consolas, Monaco, monospace; font-size:var(--code-size); line-height:1.45; resize:vertical; outline:none; }
+  .param-bar textarea:focus { border-color:var(--accent); }
 
   /* Mock Domain Creator Modal */
   .modal-backdrop { position:fixed; inset:0; background:rgba(2,6,23,.75); display:flex; align-items:center; justify-content:center; z-index:50; }
@@ -193,9 +195,17 @@ HTML_UI = r"""<!DOCTYPE html>
       </div>
 
       <div id="param-bar" class="param-bar hidden">
-        <span id="param-label" style="color:var(--accent); font-weight:600;"></span>
-        <input id="param-input" type="text" placeholder='{"key": "value"}' oninput="updateSelectedParam(this.value)"/>
-        <button class="btn-ghost btn-sm" onclick="closeParamBar()">Done</button>
+        <div class="param-bar-hdr">
+          <div style="display:flex; align-items:center; gap:10px;">
+            <span id="param-label" style="color:var(--accent); font-weight:600;"></span>
+            <span id="param-valid" class="badge" style="color:var(--green);">Valid JSON</span>
+          </div>
+          <div style="display:flex; gap:8px;">
+            <button class="btn-ghost btn-sm" onclick="formatParamJson()">Format JSON</button>
+            <button class="btn-ghost btn-sm" onclick="closeParamBar()">Done</button>
+          </div>
+        </div>
+        <textarea id="param-input" rows="5" spellcheck="false" placeholder='{\n  "key": "value"\n}' oninput="updateSelectedParam(this.value)"></textarea>
       </div>
 
       <div class="panes" id="panes-wrap">
@@ -518,13 +528,35 @@ function selectChip(i) {
   renderChips();
   const meta = ops.find(o => o.op === steps[i].op);
   document.getElementById('param-label').textContent = `Step ${i+1} Options (${meta ? meta.label : steps[i].op}):`;
-  document.getElementById('param-input').value = JSON.stringify(steps[i].params);
+  document.getElementById('param-input').value = JSON.stringify(steps[i].params, null, 2);
+  document.getElementById('param-valid').textContent = 'Valid JSON';
+  document.getElementById('param-valid').style.color = 'var(--green)';
   document.getElementById('param-bar').classList.remove('hidden');
 }
 
 function updateSelectedParam(val) {
   if (selectedIdx === null) return;
-  try { steps[selectedIdx].params = JSON.parse(val); } catch(e) {}
+  const badge = document.getElementById('param-valid');
+  try {
+    steps[selectedIdx].params = JSON.parse(val);
+    badge.textContent = 'Valid JSON';
+    badge.style.color = 'var(--green)';
+  } catch(e) {
+    badge.textContent = 'Invalid JSON';
+    badge.style.color = 'var(--red)';
+  }
+}
+
+function formatParamJson() {
+  if (selectedIdx === null) return;
+  const ta = document.getElementById('param-input');
+  try {
+    const obj = JSON.parse(ta.value);
+    steps[selectedIdx].params = obj;
+    ta.value = JSON.stringify(obj, null, 2);
+    document.getElementById('param-valid').textContent = 'Valid JSON';
+    document.getElementById('param-valid').style.color = 'var(--green)';
+  } catch(e) {}
 }
 
 function closeParamBar() {
