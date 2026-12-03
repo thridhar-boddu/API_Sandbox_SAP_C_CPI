@@ -88,25 +88,33 @@ HTML_UI = r"""<!DOCTYPE html>
   .main-col { flex:1; display:flex; flex-direction:column; min-width:0; overflow:hidden; }
 
   /* Main 2-Pane Editor */
-  .panes { flex:1; display:grid; grid-template-columns:1fr 1fr; gap:14px; padding:14px 20px; min-height:0; }
-  .pane { background:var(--surface); border:1px solid var(--border); border-radius:10px; display:flex; flex-direction:column; overflow:hidden; }
+  .panes { flex:1; display:flex; padding:12px 16px; min-height:110px; gap:0; overflow:hidden; }
+  .pane { flex:1; min-width:180px; background:var(--surface); border:1px solid var(--border); border-radius:10px; display:flex; flex-direction:column; overflow:hidden; }
   .pane-hdr { padding:10px 14px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; font-size:12.5px; font-weight:600; color:var(--muted); }
   textarea, pre.code { flex:1; margin:0; padding:14px; background:#090d1a; color:#e2e8f0; border:none; font-family:Consolas, Monaco, monospace; font-size:13px; line-height:1.5; resize:none; overflow:auto; outline:none; }
 
-  /* Bottom Tabs (Step Trace / Presets / Server Logs) */
-  .bottom { height:250px; background:var(--surface); border-top:1px solid var(--border); display:flex; flex-direction:column; }
+  /* Draggable Splitters */
+  .resizer-v { width:8px; cursor:col-resize; background:transparent; flex-shrink:0; display:flex; align-items:center; justify-content:center; }
+  .resizer-v::after { content:''; width:2px; height:36px; border-radius:2px; background:var(--border); }
+  .resizer-v:hover::after { background:var(--accent); }
+  .resizer-h { height:8px; cursor:row-resize; background:var(--bg); border-top:1px solid var(--border); flex-shrink:0; display:flex; align-items:center; justify-content:center; }
+  .resizer-h::after { content:''; width:48px; height:3px; border-radius:2px; background:var(--border); }
+  .resizer-h:hover::after { background:var(--accent); }
+
+  /* Bottom Tabs (Resizable) */
+  .bottom { height:260px; min-height:120px; background:var(--surface); display:flex; flex-direction:column; flex-shrink:0; }
   .tabs { display:flex; align-items:center; gap:4px; padding:6px 20px 0; border-bottom:1px solid var(--border); background:var(--bg); }
   .tab { background:transparent; color:var(--muted); border-radius:8px 8px 0 0; padding:8px 14px; font-size:12.5px; border:1px solid transparent; border-bottom:none; }
   .tab.active { background:var(--surface); color:#fff; border-color:var(--border); }
-  .tab-body { flex:1; overflow:auto; padding:12px 20px; }
+  .tab-body { flex:1; overflow:auto; padding:12px 20px; display:flex; flex-direction:column; }
   .hidden { display:none !important; }
 
-  /* Step Cards */
-  .timeline { display:flex; gap:12px; overflow-x:auto; padding-bottom:6px; }
-  .step-card { min-width:300px; max-width:340px; background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:10px 12px; flex-shrink:0; display:flex; flex-direction:column; gap:6px; }
+  /* Step Cards (Adjustable & Full-Height) */
+  .timeline { display:flex; gap:12px; overflow-x:auto; padding-bottom:6px; flex:1; align-items:stretch; }
+  .step-card { width:360px; min-width:260px; max-width:90vw; background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:10px 12px; flex-shrink:0; display:flex; flex-direction:column; gap:6px; resize:horizontal; overflow:auto; }
   .step-card-hdr { display:flex; justify-content:space-between; font-size:12px; font-weight:700; color:var(--accent); }
   .step-card-sub { font-size:11.5px; color:var(--muted); }
-  .step-card pre { margin:0; padding:8px; background:var(--surface); border-radius:6px; font-size:11.5px; max-height:125px; overflow:auto; color:#cbd5e1; }
+  .step-card pre { margin:0; padding:8px; background:var(--surface); border-radius:6px; font-size:12px; line-height:1.45; flex:1; min-height:70px; overflow:auto; color:#cbd5e1; }
 
   /* Preset Grid */
   .preset-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(240px, 1fr)); gap:8px; }
@@ -171,6 +179,7 @@ HTML_UI = r"""<!DOCTYPE html>
       </div>
       <div id="palette-list" class="palette-list"></div>
     </aside>
+    <div id="pal-resizer" class="resizer-v" title="Drag to resize palette"></div>
     <div class="main-col">
       <div class="flow-bar">
         <span class="flow-label">Pipeline:</span>
@@ -184,15 +193,16 @@ HTML_UI = r"""<!DOCTYPE html>
         <button class="btn-ghost btn-sm" onclick="closeParamBar()">Done</button>
       </div>
 
-      <div class="panes">
-        <div class="pane">
+      <div class="panes" id="panes-wrap">
+        <div class="pane" id="pane-in">
           <div class="pane-hdr">
             <span>1. INPUT PAYLOAD</span>
             <span id="in-meta">0 bytes</span>
           </div>
           <textarea id="input-box" spellcheck="false"></textarea>
         </div>
-        <div class="pane">
+        <div id="pane-resizer" class="resizer-v" title="Drag to resize Input / Output"></div>
+        <div class="pane" id="pane-out">
           <div class="pane-hdr">
             <span>2. FINAL OUTPUT</span>
             <div style="display:flex; gap:8px; align-items:center;">
@@ -204,10 +214,13 @@ HTML_UI = r"""<!DOCTYPE html>
         </div>
       </div>
 
-      <div class="bottom">
+      <div id="bottom-resizer" class="resizer-h" title="Drag up/down to resize tabs"></div>
+      <div id="bottom-panel" class="bottom">
         <div class="tabs">
           <button id="tab-trace" class="tab active" onclick="showTab('trace')">Step-by-Step Changes (<span id="trace-cnt">0</span>)</button>
           <button id="tab-logs" class="tab" onclick="showTab('logs')">Live Mock Server Logs (<span id="log-cnt">0</span>)</button>
+          <div style="flex:1;"></div>
+          <button id="btn-expand-bottom" class="btn-ghost btn-sm" style="margin-bottom:4px;" onclick="toggleBottomExpand()">⤢ Expand</button>
         </div>
         <div id="body-trace" class="tab-body"><div id="timeline" class="timeline"></div></div>
         <div id="body-logs" class="tab-body hidden"><div id="logs-list" class="timeline"></div></div>
@@ -729,6 +742,67 @@ function copyOutput() {
   navigator.clipboard.writeText(document.getElementById('output-box').textContent);
 }
 
+let bottomExpanded = false;
+function toggleBottomExpand() {
+  const bp = document.getElementById('bottom-panel');
+  const btn = document.getElementById('btn-expand-bottom');
+  bottomExpanded = !bottomExpanded;
+  if (bottomExpanded) {
+    bp.style.height = Math.max(420, Math.floor(window.innerHeight * 0.68)) + 'px';
+    btn.textContent = '⤡ Restore';
+  } else {
+    bp.style.height = '260px';
+    btn.textContent = '⤢ Expand';
+  }
+}
+
+function initResizers() {
+  const pal = document.getElementById('palette');
+  const palRes = document.getElementById('pal-resizer');
+  const paneIn = document.getElementById('pane-in');
+  const paneOut = document.getElementById('pane-out');
+  const paneRes = document.getElementById('pane-resizer');
+  const panesWrap = document.getElementById('panes-wrap');
+  const bot = document.getElementById('bottom-panel');
+  const botRes = document.getElementById('bottom-resizer');
+
+  function drag(handle, onMove) {
+    handle.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      document.body.style.userSelect = 'none';
+      const move = (ev) => onMove(ev);
+      const up = () => {
+        document.body.style.userSelect = '';
+        window.removeEventListener('mousemove', move);
+        window.removeEventListener('mouseup', up);
+      };
+      window.addEventListener('mousemove', move);
+      window.addEventListener('mouseup', up);
+    });
+  }
+
+  drag(palRes, (e) => {
+    const w = Math.max(180, Math.min(520, e.clientX));
+    pal.style.width = w + 'px';
+  });
+
+  drag(paneRes, (e) => {
+    const rect = panesWrap.getBoundingClientRect();
+    const leftW = Math.max(180, Math.min(rect.width - 200, e.clientX - rect.left - 16));
+    paneIn.style.flex = 'none';
+    paneIn.style.width = leftW + 'px';
+    paneOut.style.flex = '1';
+  });
+
+  drag(botRes, (e) => {
+    const h = Math.max(120, Math.min(window.innerHeight - 180, window.innerHeight - e.clientY));
+    bot.style.height = h + 'px';
+    bottomExpanded = false;
+    document.getElementById('btn-expand-bottom').textContent = '⤢ Expand';
+  });
+}
+
+initResizers();
 init();
 </script>
 </body>
