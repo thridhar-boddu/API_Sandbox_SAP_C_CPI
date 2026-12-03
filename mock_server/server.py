@@ -58,7 +58,7 @@ class ServerState:
                 "status": status,
                 "request_bytes": len(req_body.encode("utf-8")),
                 "response_bytes": len(resp_body.encode("utf-8")),
-                "request_headers": {k: v for k, v in req_headers.items() if k.lower() in ("content-type", "soapaction", "accept", "x-cpi-correlationid")},
+                "request_headers": {k: v for k, v in req_headers.items() if k.lower() not in ("host", "connection", "content-length", "user-agent", "accept-encoding")},
                 "request_preview": req_body[:1500],
                 "response_preview": resp_body[:1500],
             })
