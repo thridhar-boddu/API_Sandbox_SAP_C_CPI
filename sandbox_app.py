@@ -70,6 +70,23 @@ HTML_UI = r"""<!DOCTYPE html>
   .chip .rm:hover { color:var(--red); }
   .arrow { color:var(--muted); font-size:13px; }
 
+  /* Workspace Layout with Collapsible Component Palette */
+  .app-body { flex:1; display:flex; min-height:0; overflow:hidden; }
+  .palette { width:290px; background:#090d1a; border-right:1px solid var(--border); display:flex; flex-direction:column; overflow:hidden; flex-shrink:0; }
+  .palette.collapsed { display:none; }
+  .palette-hdr { padding:10px 12px; border-bottom:1px solid var(--border); display:flex; flex-direction:column; gap:8px; background:var(--surface); }
+  .palette-hdr input { width:100%; background:var(--surface2); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:7px 10px; font-size:12.5px; outline:none; }
+  .palette-hdr input:focus { border-color:var(--accent); }
+  .palette-list { flex:1; overflow-y:auto; padding:8px; }
+  .cat-grp { margin-bottom:6px; border:1px solid var(--border); border-radius:8px; overflow:hidden; background:var(--surface); }
+  .cat-btn { width:100%; text-align:left; background:var(--surface2); color:#fff; padding:8px 10px; font-size:12px; font-weight:700; display:flex; justify-content:space-between; align-items:center; border-radius:0; }
+  .cat-items { display:flex; flex-direction:column; padding:4px; gap:3px; }
+  .cat-items.hidden { display:none; }
+  .pal-item { width:100%; text-align:left; background:transparent; color:var(--text); padding:6px 8px; border-radius:6px; font-size:12px; font-weight:500; border:1px solid transparent; display:flex; justify-content:space-between; align-items:center; }
+  .pal-item:hover { background:var(--surface2); border-color:var(--accent); color:#fff; }
+  .pal-plus { color:var(--accent); font-weight:700; font-size:13px; }
+  .main-col { flex:1; display:flex; flex-direction:column; min-width:0; overflow:hidden; }
+
   /* Main 2-Pane Editor */
   .panes { flex:1; display:grid; grid-template-columns:1fr 1fr; gap:14px; padding:14px 20px; min-height:0; }
   .pane { background:var(--surface); border:1px solid var(--border); border-radius:10px; display:flex; flex-direction:column; overflow:hidden; }
@@ -115,6 +132,7 @@ HTML_UI = r"""<!DOCTYPE html>
 <body>
   <header>
     <div class="brand">
+      <button class="btn-ghost btn-sm" onclick="togglePalette()" title="Show/Hide Component Palette">☰ Palette</button>
       <h1>API Transformation Sandbox</h1>
       <span id="mock-port-badge" style="cursor:pointer;" onclick="openPortsModal()" title="Click to change ports">UI :8850 | Mock :8843</span>
     </div>
@@ -142,52 +160,63 @@ HTML_UI = r"""<!DOCTYPE html>
     </div>
   </header>
 
-  <div class="flow-bar">
-    <span class="flow-label">Pipeline:</span>
-    <div id="chips" class="chips"></div>
-    <input id="op-search" type="text" placeholder="Filter steps..." oninput="filterOps(this.value)" style="background:var(--surface2);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:7px 10px;font-size:12.5px;width:140px;"/>
-    <select id="add-op-select"></select>
-    <button class="btn-accent btn-sm" onclick="addStep()">+ Add Step</button>
-    <button class="btn-ghost btn-sm" onclick="clearPipeline()">Clear</button>
-  </div>
-
-  <div id="param-bar" class="param-bar hidden">
-    <span id="param-label" style="color:var(--accent); font-weight:600;"></span>
-    <input id="param-input" type="text" placeholder='{"key": "value"}' oninput="updateSelectedParam(this.value)"/>
-    <button class="btn-ghost btn-sm" onclick="closeParamBar()">Done</button>
-  </div>
-
-  <div class="panes">
-    <div class="pane">
-      <div class="pane-hdr">
-        <span>INPUT PAYLOAD</span>
-        <span id="in-meta">0 bytes</span>
+  <div class="app-body">
+    <aside id="palette" class="palette">
+      <div class="palette-hdr">
+        <div style="display:flex; justify-content:space-between; align-items:center; font-size:12px; font-weight:700; color:var(--accent);">
+          <span>COMPONENT PALETTE</span>
+          <span style="color:var(--muted); font-weight:400;">Click to add</span>
+        </div>
+        <input id="pal-search" type="text" placeholder="Search components (e.g. xslt, oauth, soap)..." oninput="renderPalette(this.value)"/>
       </div>
-      <textarea id="input-box" spellcheck="false"></textarea>
-    </div>
-    <div class="pane">
-      <div class="pane-hdr">
-        <span>FINAL OUTPUT</span>
-        <div style="display:flex; gap:8px; align-items:center;">
-          <span id="out-meta">0 bytes</span>
-          <button class="btn-ghost btn-sm" onclick="copyOutput()">Copy</button>
+      <div id="palette-list" class="palette-list"></div>
+    </aside>
+    <div class="main-col">
+      <div class="flow-bar">
+        <span class="flow-label">Pipeline:</span>
+        <div id="chips" class="chips"></div>
+        <button class="btn-ghost btn-sm" onclick="clearPipeline()">Clear</button>
+      </div>
+
+      <div id="param-bar" class="param-bar hidden">
+        <span id="param-label" style="color:var(--accent); font-weight:600;"></span>
+        <input id="param-input" type="text" placeholder='{"key": "value"}' oninput="updateSelectedParam(this.value)"/>
+        <button class="btn-ghost btn-sm" onclick="closeParamBar()">Done</button>
+      </div>
+
+      <div class="panes">
+        <div class="pane">
+          <div class="pane-hdr">
+            <span>1. INPUT PAYLOAD</span>
+            <span id="in-meta">0 bytes</span>
+          </div>
+          <textarea id="input-box" spellcheck="false"></textarea>
+        </div>
+        <div class="pane">
+          <div class="pane-hdr">
+            <span>2. FINAL OUTPUT</span>
+            <div style="display:flex; gap:8px; align-items:center;">
+              <span id="out-meta">0 bytes</span>
+              <button class="btn-ghost btn-sm" onclick="copyOutput()">Copy</button>
+            </div>
+          </div>
+          <pre id="output-box" class="code"></pre>
         </div>
       </div>
-      <pre id="output-box" class="code"></pre>
-    </div>
-  </div>
 
-  <div class="bottom">
-    <div class="tabs">
-      <button id="tab-trace" class="tab active" onclick="showTab('trace')">Step-by-Step Changes (<span id="trace-cnt">0</span>)</button>
-      <button id="tab-mpl" class="tab" onclick="showTab('mpl')">MPL &amp; Queues (<span id="mpl-cnt">0</span>)</button>
-      <button id="tab-presets" class="tab" onclick="showTab('presets')">Quick Presets (17)</button>
-      <button id="tab-logs" class="tab" onclick="showTab('logs')">Live Mock Server Logs (<span id="log-cnt">0</span>)</button>
+      <div class="bottom">
+        <div class="tabs">
+          <button id="tab-trace" class="tab active" onclick="showTab('trace')">Step-by-Step Changes (<span id="trace-cnt">0</span>)</button>
+          <button id="tab-mpl" class="tab" onclick="showTab('mpl')">MPL &amp; Queues (<span id="mpl-cnt">0</span>)</button>
+          <button id="tab-presets" class="tab" onclick="showTab('presets')">Quick Presets (17)</button>
+          <button id="tab-logs" class="tab" onclick="showTab('logs')">Live Mock Server Logs (<span id="log-cnt">0</span>)</button>
+        </div>
+        <div id="body-trace" class="tab-body"><div id="timeline" class="timeline"></div></div>
+        <div id="body-mpl" class="tab-body hidden"><div id="mpl-list" class="timeline"></div></div>
+        <div id="body-presets" class="tab-body hidden"><div id="preset-grid" class="preset-grid"></div></div>
+        <div id="body-logs" class="tab-body hidden"><div id="logs-list" class="timeline"></div></div>
+      </div>
     </div>
-    <div id="body-trace" class="tab-body"><div id="timeline" class="timeline"></div></div>
-    <div id="body-mpl" class="tab-body hidden"><div id="mpl-list" class="timeline"></div></div>
-    <div id="body-presets" class="tab-body hidden"><div id="preset-grid" class="preset-grid"></div></div>
-    <div id="body-logs" class="tab-body hidden"><div id="logs-list" class="timeline"></div></div>
   </div>
 
   <div id="domain-modal" class="modal-backdrop hidden">
@@ -327,29 +356,52 @@ const STARTERS = {
   }
 };
 
-function populateOps(filterText) {
-  const sel = document.getElementById('add-op-select');
-  sel.innerHTML = '';
+let openCats = new Set(['1. Format-to-Format', '1. Format & Design-Time', '2. iFlow Components']);
+
+function togglePalette() {
+  document.getElementById('palette').classList.toggle('collapsed');
+}
+
+function renderPalette(filterText) {
+  const wrap = document.getElementById('palette-list');
+  wrap.innerHTML = '';
   const q = (filterText || '').trim().toLowerCase();
-  const groups = {};
+  const grouped = {};
   ops.forEach(o => {
     if (q && !o.label.toLowerCase().includes(q) && !o.cat.toLowerCase().includes(q) && !o.op.toLowerCase().includes(q)) return;
     const cat = o.cat || 'Other';
-    if (!groups[cat]) {
-      const og = document.createElement('optgroup');
-      og.label = cat;
-      groups[cat] = og;
-      sel.appendChild(og);
-    }
-    const opt = document.createElement('option');
-    opt.value = o.op;
-    opt.textContent = o.label;
-    groups[cat].appendChild(opt);
+    (grouped[cat] = grouped[cat] || []).push(o);
+  });
+
+  Object.entries(grouped).forEach(([cat, items]) => {
+    const grp = document.createElement('div');
+    grp.className = 'cat-grp';
+    const isOpen = q.length > 0 || openCats.has(cat);
+    const btn = document.createElement('button');
+    btn.className = 'cat-btn';
+    btn.innerHTML = `<span>${cat} (${items.length})</span><span>${isOpen ? '▾' : '▸'}</span>`;
+    btn.onclick = () => {
+      if (openCats.has(cat)) openCats.delete(cat);
+      else openCats.add(cat);
+      renderPalette(document.getElementById('pal-search').value);
+    };
+    const list = document.createElement('div');
+    list.className = 'cat-items' + (isOpen ? '' : ' hidden');
+    items.forEach(o => {
+      const item = document.createElement('button');
+      item.className = 'pal-item';
+      item.innerHTML = `<span>${o.label}</span><span class="pal-plus">+</span>`;
+      item.onclick = () => addStepByOp(o.op);
+      list.appendChild(item);
+    });
+    grp.appendChild(btn);
+    grp.appendChild(list);
+    wrap.appendChild(grp);
   });
 }
 
-function filterOps(val) {
-  populateOps(val);
+function populateOps(filterText) {
+  renderPalette(filterText);
 }
 
 async function init() {
@@ -392,7 +444,7 @@ function renderChips() {
   const wrap = document.getElementById('chips');
   wrap.innerHTML = '';
   if (!steps.length) {
-    wrap.innerHTML = '<span style="color:var(--muted); font-size:12.5px;">No steps yet — pick any transformation on the right and click + Add Step</span>';
+    wrap.innerHTML = '<span style="color:var(--muted); font-size:12.5px;">No steps yet — click any component in the left Component Palette</span>';
     return;
   }
   steps.forEach((st, i) => {
@@ -450,12 +502,16 @@ function closeParamBar() {
   renderChips();
 }
 
-function addStep() {
-  const op = document.getElementById('add-op-select').value;
+function addStepByOp(op) {
   const meta = ops.find(o => o.op === op);
   steps.push({op, params: JSON.parse(JSON.stringify(meta ? meta.default_params : {}))});
   renderChips();
   selectChip(steps.length - 1);
+}
+
+function addStep() {
+  const sel = document.getElementById('add-op-select');
+  if (sel) addStepByOp(sel.value);
 }
 
 function clearPipeline() {
@@ -468,6 +524,14 @@ function clearPipeline() {
 
 async function runPipeline() {
   const payload = document.getElementById('input-box').value;
+  if (!steps.length) {
+    document.getElementById('in-meta').textContent = new Blob([payload]).size + ' bytes';
+    document.getElementById('out-meta').textContent = '0 steps';
+    document.getElementById('output-box').textContent = '(No transformation steps added yet)\n\n1. Pick a transformation in the dropdown above.\n2. Click "+ Add Step".\n3. Click "▶ Run Transformation".';
+    document.getElementById('timeline').innerHTML = '';
+    document.getElementById('trace-cnt').textContent = '0';
+    return;
+  }
   const res = await fetch('/api/pipeline/run', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
