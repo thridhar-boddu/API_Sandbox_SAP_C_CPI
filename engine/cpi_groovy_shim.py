@@ -117,8 +117,9 @@ def execute_cpi_script(body: str, headers: dict[str, str], properties: dict[str,
     safe_builtins = {
         "len": len, "str": str, "int": int, "float": float, "bool": bool,
         "list": list, "dict": dict, "set": set, "sorted": sorted,
-        "min": min, "max": max, "sum": sum, "enumerate": enumerate,
-        "zip": zip, "range": range, "isinstance": isinstance,
+        "min": min, "max": max, "sum": sum, "round": round, "abs": abs,
+        "any": any, "all": all, "enumerate": enumerate, "zip": zip,
+        "range": range, "isinstance": isinstance,
     }
     exec(py_code, {"__builtins__": safe_builtins}, env)
     final_body = msg.getBody()
