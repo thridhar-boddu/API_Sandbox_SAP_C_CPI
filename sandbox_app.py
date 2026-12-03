@@ -43,14 +43,15 @@ HTML_UI = r"""<!DOCTYPE html>
     --code-size: 13px;
   }
   * { box-sizing: border-box; }
-  body { margin:0; font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background:var(--bg); color:var(--text); height:100vh; display:flex; flex-direction:column; overflow:hidden; }
+  body { margin:0; font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background:var(--bg); color:var(--text); min-height:100vh; display:flex; flex-direction:column; overflow:auto; }
 
   /* Top Header */
-  header { padding:12px 20px; background:var(--surface); border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; gap:16px; }
-  .brand { display:flex; align-items:center; gap:10px; }
+  header { min-width:920px; padding:10px 16px; background:var(--surface); border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; flex-shrink:0; }
+  .brand { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
   .brand h1 { margin:0; font-size:16px; font-weight:700; color:#fff; }
   .brand span { font-size:12px; color:var(--accent); background:#0c2d48; padding:3px 8px; border-radius:99px; }
-  .top-actions { display:flex; gap:10px; align-items:center; }
+  .top-actions { display:flex; gap:8px; align-items:center; flex-wrap:wrap; max-width:100%; }
+  .top-actions select { max-width:220px; }
 
   /* Buttons & Selects */
   button { font-family:inherit; cursor:pointer; border:none; border-radius:8px; font-weight:600; font-size:13px; padding:8px 14px; transition:opacity .15s; }
@@ -72,7 +73,7 @@ HTML_UI = r"""<!DOCTYPE html>
   .arrow { color:var(--muted); font-size:13px; }
 
   /* Workspace Layout with Collapsible Component Palette */
-  .app-body { flex:1; display:flex; min-height:0; overflow:hidden; }
+  .app-body { min-width:920px; min-height:620px; flex:1; display:flex; overflow:auto; }
   .palette { width:290px; background:#090d1a; border-right:1px solid var(--border); display:flex; flex-direction:column; overflow:hidden; flex-shrink:0; }
   .palette.collapsed { display:none; }
   .palette-hdr { padding:10px 12px; border-bottom:1px solid var(--border); display:flex; flex-direction:column; gap:8px; background:var(--surface); }
@@ -150,9 +151,7 @@ HTML_UI = r"""<!DOCTYPE html>
       <span id="mock-port-badge" style="cursor:pointer;" onclick="openPortsModal()" title="Click to change ports">UI :8850 | Mock :8843</span>
     </div>
     <div class="top-actions">
-      <button class="btn-ghost btn-sm" onclick="adjustFont(-1)" title="Decrease code font size">A-</button>
-      <button class="btn-ghost btn-sm" onclick="adjustFont(1)" title="Increase code font size">A+</button>
-      <button class="btn-ghost" onclick="openPortsModal()">⚙ Ports</button>
+      <button class="btn-primary" onclick="runPipeline()" title="Shortcut: Ctrl+Enter">▶ Run Transformation</button>
       <select id="starter-select" onchange="loadStarter(this.value)">
         <optgroup label="Individual Protocol / Format Starters (Empty Pipeline)">
           <option value="proto_rest_json">Protocol: REST JSON</option>
@@ -171,7 +170,9 @@ HTML_UI = r"""<!DOCTYPE html>
       </select>
       <button class="btn-ghost" onclick="openDomainModal()">🛠 Mock Domain</button>
       <button class="btn-ghost" onclick="fetchMockData()">⚡ Mock Data</button>
-      <button class="btn-primary" onclick="runPipeline()">▶ Run Transformation</button>
+      <button class="btn-ghost" onclick="openPortsModal()">⚙ Ports</button>
+      <button class="btn-ghost btn-sm" onclick="adjustFont(-1)" title="Decrease code font size">A-</button>
+      <button class="btn-ghost btn-sm" onclick="adjustFont(1)" title="Increase code font size">A+</button>
     </div>
   </header>
 
@@ -895,6 +896,13 @@ function initResizers() {
     paramBar.style.height = h + 'px';
   });
 }
+
+window.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+    e.preventDefault();
+    runPipeline();
+  }
+});
 
 initResizers();
 init();
