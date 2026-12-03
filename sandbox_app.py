@@ -126,9 +126,9 @@ HTML_UI = r"""<!DOCTYPE html>
   .preset-sec { font-size:10.5px; color:var(--accent); display:block; margin-bottom:2px; }
 
   /* Multi-line Step Options Editor */
-  .param-bar { padding:10px 20px 6px; background:#0f172a; display:flex; flex-direction:column; gap:8px; font-size:12.5px; }
-  .param-bar-hdr { display:flex; justify-content:space-between; align-items:center; gap:10px; }
-  .param-bar textarea { width:100%; height:130px; min-height:70px; max-height:60vh; background:#090d1a; color:var(--text); border:1px solid var(--border); border-radius:6px; padding:10px; font-family:Consolas, Monaco, monospace; font-size:var(--code-size); line-height:1.45; resize:vertical; outline:none; }
+  .param-bar { height:170px; min-height:100px; flex-shrink:0; padding:10px 20px; background:#0f172a; display:flex; flex-direction:column; gap:8px; font-size:12.5px; overflow:hidden; }
+  .param-bar-hdr { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-shrink:0; }
+  .param-bar textarea { width:100%; flex:1; min-height:50px; background:#090d1a; color:var(--text); border:1px solid var(--border); border-radius:6px; padding:10px; font-family:Consolas, Monaco, monospace; font-size:var(--code-size); line-height:1.45; resize:none; outline:none; overflow:auto; }
   .param-bar textarea:focus { border-color:var(--accent); }
 
   /* Mock Domain Creator Modal */
@@ -200,8 +200,8 @@ HTML_UI = r"""<!DOCTYPE html>
           <button class="btn-ghost btn-sm" onclick="closeParamBar()">Done</button>
         </div>
         <textarea id="param-input" spellcheck="false" placeholder='{\n  "key": "value"\n}' oninput="updateSelectedParam(this.value)"></textarea>
-        <div id="param-resizer" class="resizer-h" style="border-top:none;" title="Drag up/down to resize options editor"></div>
       </div>
+      <div id="param-resizer" class="resizer-h hidden" title="Drag up/down to resize options editor"></div>
 
       <div class="panes" id="panes-wrap">
         <div class="pane" id="pane-in">
@@ -472,6 +472,7 @@ function loadStarter(key) {
   steps = st.steps.map(s => ({op: s.op, params: JSON.parse(JSON.stringify(s.params))}));
   selectedIdx = null;
   document.getElementById('param-bar').classList.add('hidden');
+  document.getElementById('param-resizer').classList.add('hidden');
   renderChips();
   runPipeline();
 }
@@ -525,6 +526,7 @@ function selectChip(i) {
   document.getElementById('param-label').textContent = `Step ${i+1} Options (${meta ? meta.label : steps[i].op}):`;
   document.getElementById('param-input').value = JSON.stringify(steps[i].params, null, 2);
   document.getElementById('param-bar').classList.remove('hidden');
+  document.getElementById('param-resizer').classList.remove('hidden');
 }
 
 function updateSelectedParam(val) {
@@ -535,6 +537,7 @@ function updateSelectedParam(val) {
 function closeParamBar() {
   selectedIdx = null;
   document.getElementById('param-bar').classList.add('hidden');
+  document.getElementById('param-resizer').classList.add('hidden');
   renderChips();
 }
 
@@ -848,7 +851,7 @@ function initResizers() {
   const panesWrap = document.getElementById('panes-wrap');
   const bot = document.getElementById('bottom-panel');
   const botRes = document.getElementById('bottom-resizer');
-  const paramTa = document.getElementById('param-input');
+  const paramBar = document.getElementById('param-bar');
   const paramRes = document.getElementById('param-resizer');
 
   function drag(handle, onMove) {
@@ -887,9 +890,9 @@ function initResizers() {
   });
 
   drag(paramRes, (e) => {
-    const rect = paramTa.getBoundingClientRect();
-    const h = Math.max(70, Math.min(window.innerHeight * 0.6, e.clientY - rect.top));
-    paramTa.style.height = h + 'px';
+    const rect = paramBar.getBoundingClientRect();
+    const h = Math.max(100, Math.min(window.innerHeight * 0.55, e.clientY - rect.top));
+    paramBar.style.height = h + 'px';
   });
 }
 
