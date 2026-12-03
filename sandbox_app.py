@@ -207,13 +207,9 @@ HTML_UI = r"""<!DOCTYPE html>
       <div class="bottom">
         <div class="tabs">
           <button id="tab-trace" class="tab active" onclick="showTab('trace')">Step-by-Step Changes (<span id="trace-cnt">0</span>)</button>
-          <button id="tab-mpl" class="tab" onclick="showTab('mpl')">MPL &amp; Queues (<span id="mpl-cnt">0</span>)</button>
-          <button id="tab-presets" class="tab" onclick="showTab('presets')">Quick Presets (17)</button>
           <button id="tab-logs" class="tab" onclick="showTab('logs')">Live Mock Server Logs (<span id="log-cnt">0</span>)</button>
         </div>
         <div id="body-trace" class="tab-body"><div id="timeline" class="timeline"></div></div>
-        <div id="body-mpl" class="tab-body hidden"><div id="mpl-list" class="timeline"></div></div>
-        <div id="body-presets" class="tab-body hidden"><div id="preset-grid" class="preset-grid"></div></div>
         <div id="body-logs" class="tab-body hidden"><div id="logs-list" class="timeline"></div></div>
       </div>
     </div>
@@ -405,9 +401,8 @@ function populateOps(filterText) {
 }
 
 async function init() {
-  const [opRes, scRes, cfgRes] = await Promise.all([fetch('/api/pipeline/ops'), fetch('/api/scenarios'), fetch('/api/config')]);
+  const [opRes, cfgRes] = await Promise.all([fetch('/api/pipeline/ops'), fetch('/api/config')]);
   ops = await opRes.json();
-  presets = await scRes.json();
   const cfg = await cfgRes.json();
   if (cfg.mock_port) {
     document.getElementById('mock-port-badge').textContent = `UI :${cfg.ui_port} | Mock :${cfg.mock_port}`;
@@ -417,16 +412,6 @@ async function init() {
   }
 
   populateOps('');
-
-  const pg = document.getElementById('preset-grid');
-  presets.forEach(p => {
-    const b = document.createElement('button');
-    b.className = 'preset-item';
-    b.innerHTML = `<span class="preset-sec">${p.section}</span>${p.title}`;
-    b.onclick = () => runPreset(p);
-    pg.appendChild(b);
-  });
-
   loadStarter('proto_rest_json');
 }
 
@@ -703,49 +688,41 @@ async function fetchMockData() {
 
 async function refreshLogs() {
   try {
-    const [res, mplRes] = await Promise.all([fetch('/api/mock/logs'), fetch('/api/ops/mpl')]);
+    const res = await fetch('/api/mock/logs');
     const data = await res.json();
-    const mplData = await mplRes.json();
-    document.getElementById('log-cnt').textContent = data.count;
-    document.getElementById('mpl-cnt').textContent = (mplData.mpl || []).length;
-
-    const ml = document.getElementById('mpl-list');
-    ml.innerHTML = '';
-    (mplData.mpl || []).slice(0, 8).forEach(m => {
-      const card = document.createElement('div');
-      card.className = 'step-card';
-      card.innerHTML = `<div class="step-card-hdr"><span>MPL: ${m.status}</span><span>${m.messageGuid.slice(0,8)}</span></div>`
-        + `<div class="step-card-sub">Corr: ${m.correlation_id || '-'} | Atts: ${m.attachments.length}</div><pre></pre>`;
-      card.querySelector('pre').textContent = JSON.stringify({custom_headers: m.custom_headers, attachments: m.attachments, error: m.error_text}, null, 2);
-      ml.appendChild(card);
-    });
-    (mplData.queues || []).slice(0, 6).forEach(q => {
-      const card = document.createElement('div');
-      card.className = 'step-card';
-      card.innerHTML = `<div class="step-card-hdr"><span>JMS: ${q.queue_name}</span><span>${q.status}</span></div>`
-        + `<div class="step-card-sub">ID #${q.id} | Retries: ${q.retries}</div><pre></pre>`;
-      card.querySelector('pre').textContent = q.created_at;
-      ml.appendChild(card);
-    });
+    document.getElementById('log-cnt').textContent = data.count || 0;
 
     const list = document.getElementById('logs-list');
     list.innerHTML = '';
-    (data.logs || []).slice(0, 12).forEach(l => {
+    const logs = data.logs || [];
+    if (!logs.length) {
+      list.innerHTML = '<span style="color:var(--muted); font-size:12.5px;">No Mock Server calls recorded yet. Run a step that calls :8843 (e.g., POST → Mock Server REST/SOAP/IDoc, Enricher, OAuth2).</span>';
+      return;
+    }
+    logs.slice(0, 20).forEach(l => {
       const card = document.createElement('div');
       card.className = 'step-card';
       card.innerHTML = `<div class="step-card-hdr"><span>${l.method} ${l.path}</span><span>HTTP ${l.status}</span></div>`
-        + `<div class="step-card-sub">${l.request_bytes}B → ${l.response_bytes}B</div><pre></pre>`;
-      card.querySelector('pre').textContent = l.response_preview || l.request_preview;
+        + `<div class="step-card-sub">${l.request_bytes}B → ${l.response_bytes}B | ${l.timestamp}</div><pre></pre>`;
+      const details = {
+        request_headers: l.request_headers || {},
+        request_preview: l.request_preview || '',
+        response_preview: l.response_preview || ''
+      };
+      card.querySelector('pre').textContent = JSON.stringify(details, null, 2);
       list.appendChild(card);
     });
-  } catch (e) {}
+  } catch (e) {
+    document.getElementById('logs-list').textContent = 'Error loading logs: ' + e;
+  }
 }
 
 function showTab(name) {
-  ['trace', 'mpl', 'presets', 'logs'].forEach(t => {
+  ['trace', 'logs'].forEach(t => {
     document.getElementById('tab-' + t).classList.toggle('active', t === name);
     document.getElementById('body-' + t).classList.toggle('hidden', t !== name);
   });
+  if (name === 'logs') refreshLogs();
 }
 
 function copyOutput() {
