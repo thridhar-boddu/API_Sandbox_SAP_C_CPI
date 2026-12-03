@@ -40,6 +40,7 @@ HTML_UI = r"""<!DOCTYPE html>
   :root {
     --bg: #0b1020; --surface: #131a2e; --surface2: #1b2440; --border: #283558;
     --text: #e2e8f0; --muted: #94a3b8; --accent: #38bdf8; --green: #22c55e; --red: #ef4444;
+    --code-size: 13px;
   }
   * { box-sizing: border-box; }
   body { margin:0; font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background:var(--bg); color:var(--text); height:100vh; display:flex; flex-direction:column; overflow:hidden; }
@@ -91,7 +92,7 @@ HTML_UI = r"""<!DOCTYPE html>
   .panes { flex:1; display:flex; padding:12px 16px; min-height:110px; gap:0; overflow:hidden; }
   .pane { flex:1; min-width:180px; background:var(--surface); border:1px solid var(--border); border-radius:10px; display:flex; flex-direction:column; overflow:hidden; }
   .pane-hdr { padding:10px 14px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; font-size:12.5px; font-weight:600; color:var(--muted); }
-  textarea, pre.code { flex:1; margin:0; padding:14px; background:#090d1a; color:#e2e8f0; border:none; font-family:Consolas, Monaco, monospace; font-size:13px; line-height:1.5; resize:none; overflow:auto; outline:none; }
+  textarea, pre.code { flex:1; margin:0; padding:14px; background:#090d1a; color:#e2e8f0; border:none; font-family:Consolas, Monaco, monospace; font-size:var(--code-size); line-height:1.5; resize:none; overflow:auto; outline:none; }
 
   /* Draggable Splitters */
   .resizer-v { width:8px; cursor:col-resize; background:transparent; flex-shrink:0; display:flex; align-items:center; justify-content:center; }
@@ -109,12 +110,14 @@ HTML_UI = r"""<!DOCTYPE html>
   .tab-body { flex:1; overflow:auto; padding:12px 20px; display:flex; flex-direction:column; }
   .hidden { display:none !important; }
 
-  /* Step Cards (Adjustable & Full-Height) */
-  .timeline { display:flex; gap:12px; overflow-x:auto; padding-bottom:6px; flex:1; align-items:stretch; }
-  .step-card { width:360px; min-width:260px; max-width:90vw; background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:10px 12px; flex-shrink:0; display:flex; flex-direction:column; gap:6px; resize:horizontal; overflow:auto; }
-  .step-card-hdr { display:flex; justify-content:space-between; font-size:12px; font-weight:700; color:var(--accent); }
+  /* Step Cards (Both-axis resizable + Stacked mode) */
+  .timeline { display:flex; gap:12px; overflow:auto; padding-bottom:6px; flex:1; align-items:stretch; }
+  .timeline.stacked { flex-direction:column; overflow-x:hidden; overflow-y:auto; }
+  .step-card { width:400px; min-width:260px; min-height:170px; max-width:95vw; background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:10px 12px; flex-shrink:0; display:flex; flex-direction:column; gap:6px; resize:both; overflow:auto; }
+  .timeline.stacked .step-card { width:100%; min-height:190px; resize:vertical; }
+  .step-card-hdr { display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:12.5px; font-weight:700; color:var(--accent); }
   .step-card-sub { font-size:11.5px; color:var(--muted); }
-  .step-card pre { margin:0; padding:8px; background:var(--surface); border-radius:6px; font-size:12px; line-height:1.45; flex:1; min-height:70px; overflow:auto; color:#cbd5e1; }
+  .step-card pre { margin:0; padding:10px; background:var(--surface); border-radius:6px; font-size:var(--code-size); line-height:1.5; flex:1; min-height:90px; overflow:auto; color:#cbd5e1; white-space:pre-wrap; word-break:break-word; }
 
   /* Preset Grid */
   .preset-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(240px, 1fr)); gap:8px; }
@@ -145,6 +148,8 @@ HTML_UI = r"""<!DOCTYPE html>
       <span id="mock-port-badge" style="cursor:pointer;" onclick="openPortsModal()" title="Click to change ports">UI :8850 | Mock :8843</span>
     </div>
     <div class="top-actions">
+      <button class="btn-ghost btn-sm" onclick="adjustFont(-1)" title="Decrease code font size">A-</button>
+      <button class="btn-ghost btn-sm" onclick="adjustFont(1)" title="Increase code font size">A+</button>
       <button class="btn-ghost" onclick="openPortsModal()">⚙ Ports</button>
       <select id="starter-select" onchange="loadStarter(this.value)">
         <optgroup label="Individual Protocol / Format Starters (Empty Pipeline)">
@@ -197,7 +202,10 @@ HTML_UI = r"""<!DOCTYPE html>
         <div class="pane" id="pane-in">
           <div class="pane-hdr">
             <span>1. INPUT PAYLOAD</span>
-            <span id="in-meta">0 bytes</span>
+            <div style="display:flex; gap:8px; align-items:center;">
+              <span id="in-meta">0 bytes</span>
+              <button class="btn-ghost btn-sm" onclick="togglePaneMaximize('in')" title="Maximize/Restore Input">⤢</button>
+            </div>
           </div>
           <textarea id="input-box" spellcheck="false"></textarea>
         </div>
@@ -208,6 +216,7 @@ HTML_UI = r"""<!DOCTYPE html>
             <div style="display:flex; gap:8px; align-items:center;">
               <span id="out-meta">0 bytes</span>
               <button class="btn-ghost btn-sm" onclick="copyOutput()">Copy</button>
+              <button class="btn-ghost btn-sm" onclick="togglePaneMaximize('out')" title="Maximize/Restore Output">⤢</button>
             </div>
           </div>
           <pre id="output-box" class="code"></pre>
@@ -220,10 +229,11 @@ HTML_UI = r"""<!DOCTYPE html>
           <button id="tab-trace" class="tab active" onclick="showTab('trace')">Step-by-Step Changes (<span id="trace-cnt">0</span>)</button>
           <button id="tab-logs" class="tab" onclick="showTab('logs')">Live Mock Server Logs (<span id="log-cnt">0</span>)</button>
           <div style="flex:1;"></div>
+          <button id="btn-stack-toggle" class="btn-ghost btn-sm" style="margin-bottom:4px;" onclick="toggleCardLayout()" title="Switch between Row and Full-Width Stacked cards">☰ Row View</button>
           <button id="btn-expand-bottom" class="btn-ghost btn-sm" style="margin-bottom:4px;" onclick="toggleBottomExpand()">⤢ Expand</button>
         </div>
-        <div id="body-trace" class="tab-body"><div id="timeline" class="timeline"></div></div>
-        <div id="body-logs" class="tab-body hidden"><div id="logs-list" class="timeline"></div></div>
+        <div id="body-trace" class="tab-body"><div id="timeline" class="timeline stacked"></div></div>
+        <div id="body-logs" class="tab-body hidden"><div id="logs-list" class="timeline stacked"></div></div>
       </div>
     </div>
   </div>
@@ -292,6 +302,29 @@ HTML_UI = r"""<!DOCTYPE html>
           <button class="btn-ghost" onclick="closePortsModal()">Cancel</button>
           <button class="btn-primary" onclick="applyPorts()">Apply &amp; Switch</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="inspect-modal" class="modal-backdrop hidden">
+    <div class="modal" style="width:min(1100px, 95vw); height:88vh;">
+      <div class="modal-hdr">
+        <span id="inspect-title">Step Inspector</span>
+        <button class="btn-ghost btn-sm" onclick="closeInspectModal()">✕</button>
+      </div>
+      <div class="modal-body" style="flex:1; display:grid; grid-template-columns:1fr 1fr; gap:12px; min-height:0;">
+        <div class="pane">
+          <div class="pane-hdr"><span>BEFORE / REQUEST</span></div>
+          <pre id="inspect-before" class="code"></pre>
+        </div>
+        <div class="pane">
+          <div class="pane-hdr"><span>AFTER / RESPONSE</span></div>
+          <pre id="inspect-after" class="code"></pre>
+        </div>
+      </div>
+      <div class="modal-ftr">
+        <span id="inspect-meta" style="font-size:12px; color:var(--muted);"></span>
+        <button class="btn-primary btn-sm" onclick="closeInspectModal()">Close</button>
       </div>
     </div>
   </div>
@@ -551,9 +584,10 @@ async function runPipeline() {
     const sign = t.delta_bytes >= 0 ? '+' : '';
     const card = document.createElement('div');
     card.className = 'step-card';
-    card.innerHTML = `<div class="step-card-hdr"><span>Step ${t.step_num}: ${t.op}</span><span>${t.before_bytes}B → ${t.after_bytes}B (${sign}${t.delta_bytes}B)</span></div>`
-      + `<div class="step-card-sub">${t.summary}</div><pre></pre>`;
+    card.innerHTML = `<div class="step-card-hdr"><span>Step ${t.step_num}: ${t.op}</span><div style="display:flex;gap:6px;align-items:center;"><span>${t.before_bytes}B → ${t.after_bytes}B (${sign}${t.delta_bytes}B)</span><button class="btn-ghost btn-sm">⤢ Focus</button></div></div>`
+      + `<div class="step-card-sub">${t.summary} | Headers: ${JSON.stringify(t.headers)} | Props: ${JSON.stringify(t.properties)}</div><pre></pre>`;
     card.querySelector('pre').textContent = t.after;
+    card.querySelector('button').onclick = () => openInspectModal(`Step ${t.step_num}: ${t.op}`, t.before, t.after, `${t.summary} (${t.before_bytes}B → ${t.after_bytes}B)`);
     tl.appendChild(card);
   });
   refreshLogs();
@@ -715,14 +749,12 @@ async function refreshLogs() {
     logs.slice(0, 20).forEach(l => {
       const card = document.createElement('div');
       card.className = 'step-card';
-      card.innerHTML = `<div class="step-card-hdr"><span>${l.method} ${l.path}</span><span>HTTP ${l.status}</span></div>`
+      card.innerHTML = `<div class="step-card-hdr"><span>${l.method} ${l.path}</span><div style="display:flex;gap:6px;align-items:center;"><span>HTTP ${l.status}</span><button class="btn-ghost btn-sm">⤢ Focus</button></div></div>`
         + `<div class="step-card-sub">${l.request_bytes}B → ${l.response_bytes}B | ${l.timestamp}</div><pre></pre>`;
-      const details = {
-        request_headers: l.request_headers || {},
-        request_preview: l.request_preview || '',
-        response_preview: l.response_preview || ''
-      };
-      card.querySelector('pre').textContent = JSON.stringify(details, null, 2);
+      const reqInfo = JSON.stringify({headers: l.request_headers || {}, body: l.request_preview || ''}, null, 2);
+      const respInfo = l.response_preview || '';
+      card.querySelector('pre').textContent = JSON.stringify({request_headers: l.request_headers || {}, request_preview: l.request_preview || '', response_preview: respInfo}, null, 2);
+      card.querySelector('button').onclick = () => openInspectModal(`${l.method} ${l.path} (HTTP ${l.status})`, reqInfo, respInfo, l.timestamp);
       list.appendChild(card);
     });
   } catch (e) {
@@ -740,6 +772,52 @@ function showTab(name) {
 
 function copyOutput() {
   navigator.clipboard.writeText(document.getElementById('output-box').textContent);
+}
+
+let codeFontSize = 13;
+function adjustFont(delta) {
+  codeFontSize = Math.max(10, Math.min(20, codeFontSize + delta));
+  document.documentElement.style.setProperty('--code-size', codeFontSize + 'px');
+}
+
+let maxPane = null;
+function togglePaneMaximize(which) {
+  const pIn = document.getElementById('pane-in');
+  const pOut = document.getElementById('pane-out');
+  const res = document.getElementById('pane-resizer');
+  if (maxPane === which) {
+    maxPane = null;
+    pIn.classList.remove('hidden');
+    pOut.classList.remove('hidden');
+    res.classList.remove('hidden');
+    pIn.style.flex = '1'; pIn.style.width = '';
+    pOut.style.flex = '1';
+  } else {
+    maxPane = which;
+    pIn.classList.toggle('hidden', which !== 'in');
+    pOut.classList.toggle('hidden', which !== 'out');
+    res.classList.add('hidden');
+  }
+}
+
+let isStacked = true;
+function toggleCardLayout() {
+  isStacked = !isStacked;
+  document.getElementById('timeline').classList.toggle('stacked', isStacked);
+  document.getElementById('logs-list').classList.toggle('stacked', isStacked);
+  document.getElementById('btn-stack-toggle').textContent = isStacked ? '☰ Row View' : '☰ Stack View';
+}
+
+function openInspectModal(title, beforeTxt, afterTxt, metaTxt) {
+  document.getElementById('inspect-title').textContent = title;
+  document.getElementById('inspect-before').textContent = beforeTxt;
+  document.getElementById('inspect-after').textContent = afterTxt;
+  document.getElementById('inspect-meta').textContent = metaTxt || '';
+  document.getElementById('inspect-modal').classList.remove('hidden');
+}
+
+function closeInspectModal() {
+  document.getElementById('inspect-modal').classList.add('hidden');
 }
 
 let bottomExpanded = false;
